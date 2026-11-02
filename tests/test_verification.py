@@ -246,6 +246,11 @@ class ProviderTests(unittest.TestCase):
         a=p.synthesize('안녕하세요',self.folder); b=p.synthesize('안녕하세요',self.folder)
         self.assertEqual(a,b); self.assertEqual(len(seen),1)
         self.assertEqual(json.loads(seen[0].content)['model_id'],'eleven_multilingual_v2')
+        self.assertEqual(seen[0].url.path,'/v1/text-to-speech/voice-test')
+        p.settings.elevenlabs_voice_id='another-voice'
+        c=p.synthesize('안녕하세요',self.folder)
+        self.assertNotEqual(a,c); self.assertEqual(len(seen),2)
+        self.assertEqual(seen[1].url.path,'/v1/text-to-speech/another-voice')
 
     def test_llm_schema_and_no_unvalidated_output(self):
         p=self.provider(lambda req:httpx.Response(200,json={'choices':[{'message':{'content':'{"kind":"YES"}'}}]}))

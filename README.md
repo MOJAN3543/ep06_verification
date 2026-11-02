@@ -6,8 +6,8 @@
 
 1. `.env.example`을 `.env`로 복사합니다.
 2. `VERIFICATION_API_KEY`에는 이 HTTP 서버의 접근 키를 지정합니다. `STT_API_KEY`, `LLM_API_KEY`, `ELEVENLABS_API_KEY`, `JEV_API_KEY`에는 각 서비스 키를 입력합니다. 예시 파일에 실제 키는 없습니다.
-3. `ELEVENLABS_VOICE_ID`에는 사용 가능한 Anna Kim 등의 실제 음성 ID를 넣습니다. STT/LLM/Jev 엔드포인트와 모델 사용 권한도 확인합니다.
-4. `AT_PORT`, `VOICE_PORT`를 실제 장치에 맞춥니다. 예시는 `/dev/ttyUSB2`, `/dev/ttyUSB1`입니다.
+3. `ELEVENLABS_VOICE_ID`에는 ElevenLabs 계정에서 사용할 음성의 ID를 넣습니다. 다른 음성을 사용하려면 이 값을 변경하고 서버를 재시작합니다. STT/LLM/Jev 엔드포인트와 모델 사용 권한도 확인합니다.
+4. `AT_PORT`, `VOICE_PORT`를 실제 장치에 맞춥니다. 예시는 `/dev/ttyUSB2`, `/dev/ttyUSB1`입니다. 백엔드 포트를 변경하려면 `BACKEND_PORT`를 설정합니다(기본값 `8000`).
 5. 서버를 실행합니다.
 
 ```bash
@@ -16,7 +16,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-서버 시작만으로 새 전화를 생성하지 않습니다. **POST 요청을 접수하면 실제 발신 큐에 들어갑니다.** 이전 실행에서 남아 있던 미처리 PENDING 요청은 재시작 시 이어서 처리합니다. 기본 포트 바인딩은 `127.0.0.1:8000`입니다. API 문서는 `http://localhost:8000/docs`에서 확인할 수 있습니다.
+서버 시작만으로 새 전화를 생성하지 않습니다. **POST 요청을 접수하면 실제 발신 큐에 들어갑니다.** 이전 실행에서 남아 있던 미처리 PENDING 요청은 재시작 시 이어서 처리합니다. 기본 포트 바인딩은 `127.0.0.1:8000`입니다. `BACKEND_PORT=9000`으로 설정하면 호스트와 컨테이너 모두 9000 포트를 사용하며, API 문서는 `http://localhost:9000/docs`에서 확인할 수 있습니다.
 
 호스트에서 직접 실행하려면:
 
@@ -28,7 +28,7 @@ pip install -r requirements.txt
 set -a
 . ./.env
 set +a
-uvicorn verification.api:app --host 127.0.0.1 --port 8000 --workers 1
+uvicorn verification.api:app --host 127.0.0.1 --port "${BACKEND_PORT:-8000}" --workers 1
 ```
 
 직렬 장치 접근 권한이 필요합니다. 동일 모뎀을 쓰는 기존 끝말잇기 프로그램은 종료하고 실행합니다. `EP06_RESET_BEFORE_CALL=0`이 기본값입니다. 매 통화 재부팅이 필요한 환경에서만 `1`로 바꾸세요. Docker에서는 재부팅 후 장치 번호가 바뀔 수 있으므로 호스트에서 먼저 재부팅하는 편이 적합합니다.
@@ -42,7 +42,7 @@ uvicorn verification.api:app --host 127.0.0.1 --port 8000 --workers 1
 `examples/request.json`에 질문 2종을 포함한 요청 예제가 있습니다. JSON에는 주석과 마지막 쉼표를 넣지 않습니다.
 
 ```bash
-curl --fail-with-body http://localhost:8000/v1/verification-call \
+curl --fail-with-body "http://localhost:${BACKEND_PORT:-8000}/v1/verification-call" \
   -H "Authorization: Bearer $VERIFICATION_API_KEY" \
   -H 'Content-Type: application/json' \
   --data-binary @examples/request.json
@@ -61,7 +61,7 @@ curl --fail-with-body http://localhost:8000/v1/verification-call \
 ```bash
 curl --fail-with-body \
   -H "Authorization: Bearer $VERIFICATION_API_KEY" \
-  http://localhost:8000/v1/verification-call/11111111-2222-4333-8444-555555555555
+  "http://localhost:${BACKEND_PORT:-8000}/v1/verification-call/11111111-2222-4333-8444-555555555555"
 ```
 
 ```json
@@ -106,7 +106,7 @@ curl --fail-with-body \
 | 통화 음성 | `AT+QPCMV=1,0`, USB NMEA 직렬 포트, 8kHz / mono / PCM16 |
 | STT | 기존 `mlapi.run` Whisper 호환 `/v1/audio/transcriptions`, 기본 `whisper-large-v3` |
 | 의미 분석 | 기존 OpenAI 호환 게이트웨이의 `/chat/completions`, 기본 `claude-haiku-5-5` |
-| TTS | ElevenLabs `/v1/text-to-speech/{voice_id}`, 기본 `eleven_multilingual_v2` |
+| TTS | ElevenLabs `/v1/text-to-speech/{voice_id}` (`ELEVENLABS_VOICE_ID`), 기본 모델 `eleven_multilingual_v2` |
 | 발화 중단 판정 | 요청에 지정된 Jev `/v1/decisions`, `typesafe/jev-latest` |
 | HTTP/저장 | FastAPI, SQLite WAL |
 
