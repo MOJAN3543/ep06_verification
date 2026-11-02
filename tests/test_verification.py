@@ -258,6 +258,16 @@ class ProviderTests(unittest.TestCase):
         p=self.provider(lambda req:httpx.Response(200,json={'choices':[{'message':{'content':'{"kind":"YES", "value": 42}'}}]}))
         with self.assertRaises(ValidationError): p.interpret(Dialogue(request(),ROOT/'agent.json'),'네')
 
+    def test_terra_request_omits_unsupported_temperature(self):
+        def handler(req):
+            body=json.loads(req.content)
+            self.assertEqual(body['model'],'gpt-6.1-terra')
+            self.assertNotIn('temperature',body)
+            self.assertEqual(str(req.url),self.s.llm_base_url+'/chat/completions')
+            return httpx.Response(200,json={'choices':[{'message':{'content':'{"kind":"YES"}'}}]})
+        p=self.provider(handler)
+        self.assertEqual(p.interpret(Dialogue(request(),ROOT/'agent.json'),'네').kind,'YES')
+
     def test_llm_http_error_includes_response_detail(self):
         p=self.provider(lambda req:httpx.Response(400,json={'error':{'message':'unsupported parameter: temperature'}}))
         with self.assertRaises(httpx.HTTPStatusError) as error:

@@ -107,7 +107,7 @@ curl --fail-with-body \
 | 연결 판정 | `+CLCC`에서 발신(`dir=0`)·연결(`stat=0`)·음성(`mode=0`) 확인 |
 | 통화 음성 | `AT+QPCMV=1,0`, USB NMEA 직렬 포트, 8kHz / mono / PCM16 |
 | STT | 기존 `mlapi.run` Whisper 호환 `/v1/audio/transcriptions`, 기본 `whisper-large-v3` |
-| 의미 분석 | 기존 OpenAI 호환 게이트웨이의 `/chat/completions`, 기본 `claude-haiku-5-5` |
+| 의미 분석 | OpenAI 호환 게이트웨이의 `/chat/completions`, 기본 `gpt-6.1-terra` (`temperature` 미지정) |
 | TTS | ElevenLabs `/v1/text-to-speech/{voice_id}` (`ELEVENLABS_VOICE_ID`), 기본 모델 `eleven_multilingual_v2` |
 | 발화 중단 판정 | 요청에 지정된 Jev `/v1/decisions`, `typesafe/jev-latest` |
 | HTTP/저장 | FastAPI, SQLite WAL |

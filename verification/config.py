@@ -13,10 +13,10 @@ class Settings(BaseModel):
     jev_api_key: SecretStr
     elevenlabs_voice_id: str = Field(min_length=1)
     stt_url: str = 'https://mlapi.run/6dcbcae1-13c0-4898-8ba8-075f2098121b/v1/audio/transcriptions'
-    llm_base_url: str = 'https://mlapi.run/e488b98a-60f2-4db1-9931-49ba1a217dc4/v1'
+    llm_base_url: str = 'https://mlapi.run/20d6d6e1-7be6-4fa6-9234-c30ce2bb427d/v1'
     jev_url: str = 'https://mlapi.run/cff1ce3b-bf2a-4594-bd58-d3e910371290/v1/decisions'
     stt_model: str = 'whisper-large-v3'
-    llm_model: str = 'claude-haiku-5-5'
+    llm_model: str = 'gpt-6.1-terra'
     tts_model: str = 'eleven_multilingual_v2'
     jev_model: str = 'typesafe/jev-latest'
     at_port: str = '/dev/ttyUSB2'
