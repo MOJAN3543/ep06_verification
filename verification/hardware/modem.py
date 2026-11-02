@@ -59,7 +59,6 @@ class EP06Modem:
             return
         try:
             self.at("AT+CHUP")
-            print("[종료] 통화 정리 완료")
         finally:
             try:
                 try:
@@ -155,7 +154,6 @@ class EP06Modem:
     def dial(self, phone_number: str) -> bool:
         if not re.fullmatch(r"\+?\d{7,15}", phone_number):
             raise ValueError("PHONE_NUMBER는 숫자 7~15자리(선택적으로 앞에 +)여야 합니다.")
-        print("[발신]", phone_number)
         result = self.at(f"ATD{phone_number};", timeout=4)
         if any(value in result for value in ('NO CARRIER', 'BUSY', 'NO ANSWER')):
             self.report_call_release(result)
@@ -173,7 +171,6 @@ class EP06Modem:
             except Exception as exc:
                 detail[name] = [f'{type(exc).__name__}: {exc}']
         self.log.emit('modem.call_release', **detail)
-        print('[통화 종료] 모뎀 원인:', detail['ceer'])
 
     def configure_audio(self, mode: int | None, rx_gain: int | None,
                         mic_gain: tuple[int, int] | None = None,
@@ -242,7 +239,6 @@ class EP06Modem:
                 setattr(self, attribute, None)
         if errors:
             self.log.emit('modem.audio_restore', status='error', errors=errors)
-            print('[모뎀] 오디오 설정 복원 실패:', '; '.join(errors))
 
     def at(self, command, timeout=2.5):
         """AT 명령을 전송하고 최종 응답까지 읽습니다."""
@@ -261,7 +257,6 @@ class EP06Modem:
             line = self.connection.readline().decode(errors="replace").strip()
             if not line:
                 continue
-            print("[모뎀]", line)
             lines.append(line)
             if line in ("OK", "ERROR", "NO CARRIER", "BUSY", "NO ANSWER"):
                 break
@@ -300,7 +295,7 @@ class EP06Modem:
         while time.monotonic() < until:
             status = self.outgoing_voice_status()
             if status != previous_status:
-                print(f"[통화 상태] {labels.get(status, '통화 없음' if status is None else status)}")
+                self.log.emit('modem.call_status', call_state=labels.get(status, '통화 없음' if status is None else status), code=status)
             previous_status = status
             if status == 0:
                 return True
@@ -310,9 +305,9 @@ class EP06Modem:
             if status is not None:
                 seen_voice_call = True
             elif seen_voice_call:
-                print("[통화 상태] 연결 전에 발신 통화가 종료되었습니다.")
+                self.log.emit('modem.call_status', call_state='연결 전 통화 종료')
                 self.report_call_release(['voice call disappeared from AT+CLCC'])
                 return False
             time.sleep(1)
-        print("[통화 상태] 응답 대기 시간이 초과되었습니다.")
+        self.log.emit('modem.call_status', call_state='응답 대기 시간 초과')
         return False

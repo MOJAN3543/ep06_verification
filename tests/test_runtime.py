@@ -1,9 +1,11 @@
 """Exercise actual call orchestration with deterministic providers and fake hardware."""
+import io
+import json
 import tempfile
 import threading
 import time
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 
 from verification.hardware.audio import Utterance
@@ -117,9 +119,18 @@ class RuntimeTests(unittest.TestCase):
         return self.store.get(cid)
 
     def test_complete_call_prewarms_before_dial_and_hangs_up(self):
-        result=self.run_call([{'play':1,'text':'네 관계자입니다'},{'play':2,'text':'네 맞습니다'}])
+        console=io.StringIO()
+        with redirect_stdout(console):
+            result=self.run_call([{'play':1,'text':'네 관계자입니다'},{'play':2,'text':'네 맞습니다'}])
         self.assertEqual(result['status'],'COMPLETED')
         self.assertEqual(result['answers'][0]['value'],'새봄식당')
+        content_logs=[json.loads(line) for line in console.getvalue().splitlines()]
+        self.assertEqual([entry['text'] for entry in content_logs if entry['stage']=='user.transcript'],
+                         ['네 관계자입니다','네 맞습니다'])
+        self.assertTrue(any(entry['stage']=='assistant.response' for entry in content_logs))
+        self.assertEqual({entry['stage'] for entry in content_logs},
+                         {'assistant.response','user.transcript'})
+        self.assertEqual({entry['call_id'] for entry in content_logs},{self.cid})
         names=[e[0] for e in self.events]
         self.assertLess(names.index('tts'),names.index('dial'))
         self.assertLess(names.index('convert_tts'),names.index('dial'))

@@ -173,4 +173,6 @@ python -m unittest discover -s tests -v
 
 `data/calls.sqlite3`에는 요청·결과가, `data/calls/<verificationId>/`에는 발화 WAV, TTS, JSONL 로그가 저장됩니다. 통화 음성과 매장 정보가 포함되므로 배포 환경에서 디렉터리 접근·보관 기간을 설정하세요. 녹음은 STT 서버, 음성 합성 텍스트는 ElevenLabs, 대화 텍스트는 LLM 및 Jev 서버로 전송됩니다.
 
+`docker compose logs -f verification`에서는 재생을 시작한 상담사 답변(`assistant.response`)과 STT 전사(`user.transcript`)가 통화 ID·턴과 함께 한 줄 JSON으로 출력됩니다. 모뎀·오디오 상세 이벤트는 통화별 JSONL 파일에서 확인합니다. 서버 시작과 오류 등 기본 운영 로그는 별도로 출력될 수 있습니다.
+
 Jev는 [공식 System One의 noul 요청·응답 계약](https://docs.typesafe.ai/api/system-one)을 참고하되, URL과 모델은 요청에서 지정한 게이트웨이 값을 사용합니다. 해당 게이트웨이의 실제 인증과 호환 응답은 운영 키로 확인해야 합니다. TTS 계약은 [ElevenLabs 공식 문서](https://elevenlabs.io/docs/api-reference/text-to-speech/convert)를 참고했습니다.
