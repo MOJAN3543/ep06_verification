@@ -70,17 +70,38 @@
     .controls input,.controls select { border:1px solid var(--line); border-radius:9px; padding:9px 11px; background:white; color:var(--ink) }
     .controls input { flex:1 1 240px; min-width:0 }
     .controls select { flex:0 1 170px }
-    .event { display:grid; grid-template-columns:85px minmax(0,1fr); gap:14px; padding:12px 0; border-bottom:1px solid var(--line) }
+    .event-legend { display:flex; flex-wrap:wrap; gap:6px 15px; color:var(--muted); font-size:12px }
+    .event-legend span { display:inline-flex; align-items:center; gap:6px }
+    .legend-bar { width:18px; height:8px; border-radius:3px; background:#4c8f77 }
+    .legend-point { width:7px; height:7px; border-radius:50%; background:#4c8f77 }
+    .legend-error { background:var(--red) }
+    .event-scroll { overflow-x:auto }
+    .time-axis,.event { display:grid; grid-template-columns:76px minmax(230px,1fr) minmax(300px,1.5fr) 68px; gap:12px; min-width:760px }
+    .time-axis { align-items:end; padding:8px 0 7px; color:var(--muted); font-size:11px; font-weight:700; border-bottom:1px solid var(--line) }
+    .axis-track { position:relative; height:28px; border-bottom:1px solid #b5c9c3; font-variant-numeric:tabular-nums }
+    .axis-tick { position:absolute; bottom:5px; transform:translateX(-50%); white-space:nowrap }
+    .axis-tick:first-child { transform:none }
+    .axis-tick:last-child { transform:translateX(-100%) }
+    .axis-tick::after { content:""; position:absolute; left:50%; bottom:-6px; height:5px; border-left:1px solid #b5c9c3 }
+    .axis-tick:first-child::after { left:0 }
+    .axis-tick:last-child::after { left:100% }
+    .event { align-items:start; padding:12px 0; border-bottom:1px solid var(--line) }
     .event:last-child { border-bottom:0 }
     .event-time { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; padding-top:3px }
     .event .main { min-width:0 }
     .event .preview { margin-top:5px; white-space:pre-wrap; overflow-wrap:anywhere }
     .event details { margin-top:6px }
     .event summary { cursor:pointer; color:var(--green); font-size:12px; font-weight:700 }
+    .waterfall-track { position:relative; height:24px; margin-top:2px; border-radius:5px; background:linear-gradient(to right,transparent 24.9%,#dbe5e2 25%,transparent 25.1%,transparent 49.9%,#dbe5e2 50%,transparent 50.1%,transparent 74.9%,#dbe5e2 75%,transparent 75.1%),#f1f5f3 }
+    .waterfall-bar { position:absolute; top:5px; height:14px; min-width:2px; border-radius:4px; background:var(--tone); cursor:help }
+    .waterfall-point { position:absolute; top:6px; width:12px; height:12px; border:2px solid white; border-radius:50%; background:var(--tone); box-shadow:0 0 0 1px var(--tone); transform:translateX(-50%); cursor:help }
+    .waterfall-bar:focus-visible,.waterfall-point:focus-visible { outline:2px solid var(--ink); outline-offset:2px }
+    .tone-stt { --tone:#7863ad } .tone-llm { --tone:#526bb3 } .tone-tts { --tone:#3a9b70 } .tone-audio { --tone:#338a9c } .tone-modem { --tone:#ad762b } .tone-event { --tone:#607c83 } .tone-error { --tone:var(--red) }
+    .event-duration { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; text-align:right; padding-top:3px; white-space:nowrap }
     pre { margin:8px 0 0; padding:12px; border-radius:10px; background:#edf2f0; font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; max-height:350px; overflow:auto }
     #more { margin-top:15px }
     @media (max-width:850px) { .stats { grid-template-columns:repeat(3,1fr) } .grid { grid-template-columns:1fr } }
-    @media (max-width:560px) { .wrap { padding:24px 14px 55px } header { display:block } .privacy { display:inline-block; margin-top:15px } .stats { grid-template-columns:repeat(2,1fr) } section.panel { padding:17px } .duration-row { grid-template-columns:minmax(90px,1.2fr) repeat(4,55px); gap:3px; font-size:11px } .event { grid-template-columns:65px minmax(0,1fr); gap:8px } }
+    @media (max-width:560px) { .wrap { padding:24px 14px 55px } header { display:block } .privacy { display:inline-block; margin-top:15px } .stats { grid-template-columns:repeat(2,1fr) } section.panel { padding:17px } .duration-row { grid-template-columns:minmax(90px,1.2fr) repeat(4,55px); gap:3px; font-size:11px } }
   </style>
 </head>
 <body>
@@ -112,7 +133,8 @@
       <section class="panel" id="timeline" aria-labelledby="timeline-title">
         <div class="section-head"><h2 id="timeline-title">전체 이벤트</h2><span id="visible-count"></span></div>
         <div class="controls"><input id="search" type="search" placeholder="단계, 내용, 오류 검색" aria-label="로그 검색"><select id="stageFilter" aria-label="단계 필터"><option value="">모든 단계</option></select><select id="statusFilter" aria-label="상태 필터"><option value="">모든 상태</option><option value="error">오류</option><option value="ok">완료</option><option value="started">시작</option><option value="interrupted">중단</option><option value="event">일반 이벤트</option></select></div>
-        <div id="events"></div><button id="more" class="button secondary" type="button" hidden>더 보기</button>
+        <div class="event-legend"><span><i class="legend-bar"></i>처리 구간</span><span><i class="legend-point"></i>시작·순간 이벤트</span><span><i class="legend-bar legend-error"></i>오류</span><span>전체 통화 시간 기준 · 좌우로 스크롤 가능</span></div>
+        <div class="event-scroll"><div id="time-axis" class="time-axis"></div><div id="events"></div></div><button id="more" class="button secondary" type="button" hidden>더 보기</button>
       </section>
     </main>
   </div>
@@ -241,23 +263,76 @@
       if (e.error_type !== undefined) return `오류 유형: ${e.error_type}`;
       return '';
     }
+    function eventTone(e) {
+      if (isError(e)) return 'tone-error';
+      if (e.stage.startsWith('stt') || e.stage === 'audio.stt_conversion') return 'tone-stt';
+      if (e.stage.startsWith('llm') || e.stage === 'turn.response_ready') return 'tone-llm';
+      if (e.stage.startsWith('tts') || e.stage === 'audio.tts_conversion') return 'tone-tts';
+      if (e.stage.startsWith('audio.')) return 'tone-audio';
+      if (e.stage.startsWith('modem.')) return 'tone-modem';
+      return 'tone-event';
+    }
+    function renderTimeAxis(maxMs) {
+      const axis = $('time-axis'), track = el('div','axis-track');
+      axis.replaceChildren(el('span','','시점'),el('span','','이벤트'));
+      for (const percent of [0,25,50,75,100]) {
+        const tick = el('span','axis-tick',seconds(maxMs * percent / 100));
+        tick.style.left = `${percent}%`; track.append(tick);
+      }
+      axis.append(track,el('span','','소요'));
+    }
+    function eventTiming(e, starts) {
+      const end = Number(e.elapsed_ms);
+      if (!Number.isFinite(end) || e.elapsed_ms === null || e.elapsed_ms === '') return null;
+      if (e.status === 'started') return { start:end, end, duration:null };
+      const measured = Number(e.duration_ms);
+      const latency = Number(e.since_utterance_end_ms);
+      const hasMeasured = e.duration_ms !== undefined && e.duration_ms !== null && Number.isFinite(measured) && measured >= 0;
+      const hasLatency = e.stage === 'turn.response_ready' && e.since_utterance_end_ms !== undefined && Number.isFinite(latency) && latency >= 0;
+      const key = `${e.session_id || ''}:${e.operation_id}`;
+      const candidate = e.operation_id && starts.has(key) ? starts.get(key) : null;
+      const matched = candidate !== null && candidate <= end ? candidate : null;
+      const duration = hasMeasured ? measured : hasLatency ? latency : matched !== null ? end - matched : null;
+      const start = matched !== null ? matched : duration !== null ? Math.max(0,end - duration) : end;
+      return { start, end, duration:duration !== null && duration > 0 ? duration : null };
+    }
     function renderEvents() {
       const search = $('search').value.trim().toLocaleLowerCase(), stage = $('stageFilter').value, status = $('statusFilter').value;
       const filtered = state.entries.filter(e => (!stage || e.stage === stage) && (!status || (status === 'event' ? !e.status : e.status === status || (status === 'error' && e.stage === 'call.error'))) && (!search || e._search.includes(search)));
       $('visible-count').textContent = `${count(filtered.length)}개 검색 결과`;
+      const starts = new Map(); let maxMs = 1;
+      for (const e of state.entries) {
+        const at = Number(e.elapsed_ms);
+        if (e.elapsed_ms !== null && e.elapsed_ms !== '' && Number.isFinite(at)) {
+          maxMs = Math.max(maxMs,at);
+          if (e.status === 'started' && e.operation_id) starts.set(`${e.session_id || ''}:${e.operation_id}`,at);
+        }
+      }
+      renderTimeAxis(maxMs);
       const box = $('events'); box.replaceChildren();
       if (!filtered.length) { empty(box,'조건에 맞는 이벤트가 없습니다.'); $('more').hidden = true; return; }
       const fragment = document.createDocumentFragment();
       for (const e of filtered.slice(0,state.limit)) {
-        const card = el('article','event'), time = el('div','event-time',`+${seconds(e.elapsed_ms)}`), main = el('div','main'), top = el('div','top');
+        const timing = eventTiming(e,starts);
+        const card = el('article','event'), time = el('div','event-time',timing ? `+${seconds(timing.end)}` : '—'), main = el('div','main'), top = el('div','top');
         top.append(el('strong','',label(e.stage)),el('span',`badge ${e.status || ''}`,statusText(e.status)));
         if (e.turn !== undefined) top.append(el('span','small',`턴 ${e.turn}`));
-        if (Number.isFinite(Number(e.duration_ms))) top.append(el('span','small',`소요 ${seconds(e.duration_ms)}`));
-        else if (e.stage === 'turn.response_ready' && Number.isFinite(Number(e.since_utterance_end_ms))) top.append(el('span','small',`발화 종료 후 ${seconds(e.since_utterance_end_ms)}`));
         main.append(top);
         const summary = preview(e); if (summary) main.append(el('div','preview',summary));
         const detail = el('details'), title = el('summary','',`원본 필드 보기 · ${e._line}행`), pre = el('pre','',JSON.stringify(Object.fromEntries(Object.entries(e).filter(([key]) => !key.startsWith('_'))),null,2));
-        detail.append(title,pre); main.append(detail); card.append(time,main); fragment.append(card);
+        detail.append(title,pre); main.append(detail);
+        const track = el('div',`waterfall-track ${eventTone(e)}`);
+        if (timing) {
+          const interval = timing.duration !== null && timing.start < timing.end;
+          const mark = el('span',interval ? 'waterfall-bar' : 'waterfall-point');
+          const startPercent = Math.max(0,Math.min(100,100 * timing.start / maxMs));
+          mark.style.left = `${interval ? startPercent : Math.max(0.6,Math.min(99.4,startPercent))}%`;
+          if (interval) mark.style.width = `${Math.min(100 - startPercent,Math.max(0.25,100 * (timing.end - timing.start) / maxMs))}%`;
+          mark.title = interval ? `${label(e.stage)} · ${seconds(timing.start)} → ${seconds(timing.end)} · 소요 ${seconds(timing.duration)}` : `${label(e.stage)} · +${seconds(timing.end)}`;
+          mark.setAttribute('aria-label',mark.title); mark.tabIndex = 0; track.append(mark);
+        }
+        const duration = el('div','event-duration',timing ? (timing.duration !== null ? seconds(timing.duration) : '순간') : '—');
+        card.append(time,main,track,duration); fragment.append(card);
       }
       box.append(fragment);
       $('more').hidden = filtered.length <= state.limit;
