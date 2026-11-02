@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>통화 JSONL 로그 분석기</title>
+  <style>
+    :root { color-scheme: light; --ink:#172a32; --muted:#61757b; --line:#d8e3e1; --paper:#fffefa; --soft:#f1f6f3; --green:#166b55; --red:#b63e39; --amber:#9b6a1a; --shadow:0 18px 55px rgba(22,49,52,.08) }
+    * { box-sizing:border-box }
+    body { margin:0; background:linear-gradient(145deg,#e6f2ec 0,#f8f8f2 42%,#eef2f3 100%); color:var(--ink); font:15px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif }
+    button,input,textarea,select { font:inherit }
+    button { cursor:pointer }
+    .wrap { max-width:1180px; margin:auto; padding:42px 24px 80px }
+    header { display:flex; gap:24px; align-items:flex-start; justify-content:space-between; margin-bottom:28px }
+    .eyebrow { display:inline-block; margin-bottom:10px; font-size:12px; font-weight:800; letter-spacing:.13em; text-transform:uppercase; color:var(--green) }
+    h1 { margin:0; font-size:clamp(28px,4vw,44px); letter-spacing:-.045em; line-height:1.15 }
+    h2 { margin:0 0 15px; font-size:21px; letter-spacing:-.03em }
+    h3 { margin:0; font-size:16px }
+    p { margin:7px 0 0 }
+    .subtitle { max-width:670px; color:var(--muted) }
+    .privacy { flex:none; padding:9px 13px; border:1px solid #c7dfd2; border-radius:999px; color:var(--green); background:#f6fcf6; font-size:12px; font-weight:700 }
+    .panel { background:var(--paper); border:1px solid var(--line); border-radius:22px; box-shadow:var(--shadow) }
+    .input-panel { padding:20px }
+    .dropzone { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:9px; min-height:190px; padding:25px; border:2px dashed #a8c8b9; border-radius:16px; background:#f7fbf7; text-align:center; transition:.15s }
+    .dropzone.dragover { border-color:var(--green); background:#e8f5ec; transform:scale(1.005) }
+    .dropzone strong { font-size:18px }
+    .dropzone small,.hint { color:var(--muted) }
+    .button { border:0; border-radius:10px; padding:9px 16px; background:var(--green); color:white; font-weight:750 }
+    .button:hover { background:#10533f }
+    .button.secondary { background:#e7f1e9; color:var(--green) }
+    .input-row { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-top:14px; flex-wrap:wrap }
+    details.paste { margin-top:15px; border-top:1px solid var(--line); padding-top:10px }
+    details.paste summary { cursor:pointer; color:var(--green); font-weight:700 }
+    textarea { display:block; width:100%; min-height:105px; margin:12px 0; padding:12px; border:1px solid var(--line); border-radius:10px; resize:vertical; background:#fff }
+    .message { margin-top:14px; padding:11px 14px; border-radius:10px; background:#fff1ec; color:#8c342e; white-space:pre-wrap }
+    .report { margin-top:28px }
+    .filebar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; margin-bottom:16px; color:var(--muted); font-size:13px }
+    .filebar strong { color:var(--ink) }
+    .stats { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px; margin-bottom:20px }
+    .stat { padding:17px 18px; background:var(--paper); border:1px solid var(--line); border-radius:15px }
+    .stat .label { font-size:12px; color:var(--muted); font-weight:700 }
+    .stat .value { margin-top:4px; font-size:27px; line-height:1.2; font-weight:800; letter-spacing:-.04em }
+    .stat.error .value { color:var(--red) }
+    .grid { display:grid; grid-template-columns:1fr 1fr; gap:20px; align-items:start }
+    section.panel { padding:22px; margin-bottom:20px; min-width:0 }
+    .section-head { display:flex; justify-content:space-between; align-items:baseline; gap:10px }
+    .section-head span { color:var(--muted); font-size:12px }
+    .empty { padding:23px; color:var(--muted); background:var(--soft); border-radius:12px }
+    .error-card { border-left:4px solid var(--red); padding:12px 14px; margin-top:10px; background:#fff5f1; border-radius:0 11px 11px 0; overflow-wrap:anywhere }
+    .error-card .top,.speech .top,.event .top { display:flex; flex-wrap:wrap; align-items:center; gap:7px 11px }
+    .error-card p { margin:8px 0 0; white-space:pre-wrap }
+    .small { color:var(--muted); font-size:12px }
+    .badge { display:inline-block; border-radius:999px; padding:2px 8px; background:#eaf0ed; color:#385760; font-size:11px; font-weight:800 }
+    .badge.error { color:#9f342e; background:#fbe3df }
+    .badge.ok { color:var(--green); background:#e2f2e6 }
+    .badge.started { color:var(--amber); background:#f7efd8 }
+    .speech { padding:12px 0; border-bottom:1px solid var(--line) }
+    .speech:last-child { border-bottom:0 }
+    .speech p { margin:7px 0 0; white-space:pre-wrap; overflow-wrap:anywhere }
+    .speech.assistant { border-left:3px solid #7fae92; padding-left:12px }
+    .speech.user { border-left:3px solid #82a2be; padding-left:12px }
+    .duration-row { display:grid; grid-template-columns:minmax(130px,1.4fr) 55px 70px 70px 70px; gap:8px; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); font-size:13px }
+    .duration-row:last-child { border-bottom:0 }
+    .duration-row.heading { color:var(--muted); font-size:11px; font-weight:800 }
+    .duration-row .stage { overflow-wrap:anywhere }
+    .bar-track { margin-top:5px; height:4px; background:#e9f0ec; border-radius:10px }
+    .bar { height:100%; min-width:2px; background:#59a585; border-radius:10px }
+    .controls { display:flex; flex-wrap:wrap; gap:10px; margin:14px 0 }
+    .controls input,.controls select { border:1px solid var(--line); border-radius:9px; padding:9px 11px; background:white; color:var(--ink) }
+    .controls input { flex:1 1 240px; min-width:0 }
+    .controls select { flex:0 1 170px }
+    .event { display:grid; grid-template-columns:85px minmax(0,1fr); gap:14px; padding:12px 0; border-bottom:1px solid var(--line) }
+    .event:last-child { border-bottom:0 }
+    .event-time { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; padding-top:3px }
+    .event .main { min-width:0 }
+    .event .preview { margin-top:5px; white-space:pre-wrap; overflow-wrap:anywhere }
+    .event details { margin-top:6px }
+    .event summary { cursor:pointer; color:var(--green); font-size:12px; font-weight:700 }
+    pre { margin:8px 0 0; padding:12px; border-radius:10px; background:#edf2f0; font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere; max-height:350px; overflow:auto }
+    #more { margin-top:15px }
+    @media (max-width:850px) { .stats { grid-template-columns:repeat(3,1fr) } .grid { grid-template-columns:1fr } }
+    @media (max-width:560px) { .wrap { padding:24px 14px 55px } header { display:block } .privacy { display:inline-block; margin-top:15px } .stats { grid-template-columns:repeat(2,1fr) } section.panel { padding:17px } .duration-row { grid-template-columns:minmax(90px,1.2fr) repeat(4,55px); gap:3px; font-size:11px } .event { grid-template-columns:65px minmax(0,1fr); gap:8px } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div><span class="eyebrow">EP06 · local log viewer</span><h1>통화 JSONL 로그 분석기</h1><p class="subtitle">통화 중 기록된 이벤트와 대화, 처리 시간, 오류를 한눈에 확인합니다.</p></div>
+      <span class="privacy">● 브라우저에서만 처리 · 업로드 없음</span>
+    </header>
+    <div class="panel input-panel">
+      <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="JSONL 파일 선택 또는 끌어놓기">
+        <strong>JSONL 파일을 여기에 놓으세요</strong>
+        <small>서버의 data/calls/통화ID/call-*.jsonl 파일 · 한 번에 한 파일</small>
+        <button id="pick" class="button" type="button">파일 선택</button>
+        <input id="file" type="file" accept=".jsonl,.json,text/plain,application/json" hidden>
+      </div>
+      <div class="input-row"><span class="hint">파일 내용은 이 기기에서만 읽습니다. 네트워크 요청이나 외부 라이브러리를 사용하지 않습니다.</span><button id="reset" class="button secondary" type="button" hidden>초기화</button></div>
+      <details class="paste"><summary>JSONL 텍스트 붙여넣기</summary><textarea id="paste" placeholder="JSON 객체를 한 줄에 하나씩 붙여넣으세요"></textarea><button id="analyzePaste" class="button" type="button">붙여넣은 내용 분석</button></details>
+      <div id="message" class="message" role="alert" hidden></div>
+    </div>
+
+    <main id="report" class="report" hidden>
+      <div id="filebar" class="filebar"></div>
+      <div id="stats" class="stats"></div>
+      <div class="grid">
+        <section class="panel" aria-labelledby="errors-title"><div class="section-head"><h2 id="errors-title">오류</h2><span id="error-count"></span></div><div id="errors"></div></section>
+        <section class="panel" aria-labelledby="conversation-title"><div class="section-head"><h2 id="conversation-title">대화 내용</h2><span id="speech-count"></span></div><div id="conversation"></div></section>
+      </div>
+      <section class="panel" aria-labelledby="durations-title"><div class="section-head"><h2 id="durations-title">단계별 처리 시간</h2><span>단위: 초 · 중첩 작업의 합계는 통화 길이와 다를 수 있습니다</span></div><div id="durations"></div></section>
+      <section class="panel" id="timeline" aria-labelledby="timeline-title">
+        <div class="section-head"><h2 id="timeline-title">전체 이벤트</h2><span id="visible-count"></span></div>
+        <div class="controls"><input id="search" type="search" placeholder="단계, 내용, 오류 검색" aria-label="로그 검색"><select id="stageFilter" aria-label="단계 필터"><option value="">모든 단계</option></select><select id="statusFilter" aria-label="상태 필터"><option value="">모든 상태</option><option value="error">오류</option><option value="ok">완료</option><option value="started">시작</option><option value="interrupted">중단</option><option value="event">일반 이벤트</option></select></div>
+        <div id="events"></div><button id="more" class="button secondary" type="button" hidden>더 보기</button>
+      </section>
+    </main>
+  </div>
+  <script>
+    'use strict';
+    const $ = id => document.getElementById(id);
+    const state = { entries: [], invalid: [], name: '', limit: 150 };
+    const labels = {
+      'tts.prepare':'TTS 준비', 'stt':'음성 인식 (STT)', 'jev':'발화 중단 판정 (Jev)',
+      'llm.interpret':'답변 해석 (LLM)', 'modem.at':'모뎀 AT 명령',
+      'modem.wait_for_answer':'전화 연결 대기', 'audio.capture_start':'녹음 시작',
+      'audio.stt_conversion':'STT 음성 변환', 'audio.tts_conversion':'TTS 음성 변환',
+      'audio.playback':'음성 재생', 'audio.utterance':'발화 감지',
+      'assistant.response':'상담사 발화', 'user.transcript':'상대방 발화',
+      'call.error':'통화 오류', 'turn.response_ready':'응답 준비 지연'
+    };
+    const label = stage => labels[stage] || stage || '알 수 없는 단계';
+    const el = (tag, className, content) => {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (content !== undefined && content !== null) node.textContent = String(content);
+      return node;
+    };
+    const seconds = ms => Number.isFinite(Number(ms)) ? (Number(ms) / 1000).toFixed(2) + '초' : '—';
+    const count = n => new Intl.NumberFormat('ko-KR').format(n);
+    const isError = e => e.status === 'error' || e.stage === 'call.error';
+    const statusText = status => ({ok:'완료',error:'오류',started:'시작',interrupted:'중단'})[status] || '기록';
+    function showMessage(text) { $('message').textContent = text; $('message').hidden = !text; }
+    function empty(parent, text) { parent.append(el('div', 'empty', text)); }
+    function parseLog(raw, name) {
+      const entries = [], invalid = [];
+      raw.replace(/^\uFEFF/, '').split(/\r?\n/).forEach((line, index) => {
+        if (!line.trim()) return;
+        try {
+          const value = JSON.parse(line);
+          if (!value || Array.isArray(value) || typeof value !== 'object' || typeof value.stage !== 'string') throw Error('stage가 있는 JSON 객체가 아닙니다');
+          entries.push({ ...value, _line: index + 1, _search: line.toLocaleLowerCase() });
+        } catch (error) { invalid.push({ line: index + 1, reason: error.message }); }
+      });
+      if (!entries.length) { showMessage('분석할 이벤트가 없습니다. JSON 객체가 한 줄에 하나씩 있는 JSONL 파일을 선택하세요.' + (invalid.length ? `\n첫 오류: ${invalid[0].line}행 · ${invalid[0].reason}` : '')); return; }
+      state.entries = entries; state.invalid = invalid; state.name = name; state.limit = 150;
+      $('search').value = ''; $('statusFilter').value = '';
+      const stages = [...new Set(entries.map(e => e.stage))].sort();
+      $('stageFilter').replaceChildren(el('option', '', '모든 단계'));
+      $('stageFilter').firstChild.value = '';
+      for (const stage of stages) { const option = el('option', '', `${label(stage)} · ${stage}`); option.value = stage; $('stageFilter').append(option); }
+      $('stageFilter').value = '';
+      $('report').hidden = false; $('reset').hidden = false;
+      showMessage(invalid.length ? `${count(invalid.length)}개 줄을 읽지 못해 제외했습니다. 첫 오류: ${invalid[0].line}행 · ${invalid[0].reason}` : '');
+      render();
+      $('report').scrollIntoView({ behavior:'smooth', block:'start' });
+    }
+    function appendInfo(parent, text, strong = false) { parent.append(el(strong ? 'strong' : 'span', '', text)); }
+    function renderSummary() {
+      const entries = state.entries, numeric = entries.map(e => Number(e.elapsed_ms)).filter(Number.isFinite);
+      const elapsed = numeric.length > 1 ? Math.max(...numeric) - Math.min(...numeric) : NaN;
+      const errors = entries.filter(isError).length;
+      const turns = new Set(entries.filter(e => Number.isInteger(e.turn) && e.turn > 0).map(e => e.turn)).size;
+      const speech = entries.filter(e => e.stage === 'assistant.response' || e.stage === 'user.transcript').length;
+      const bar = $('filebar'); bar.replaceChildren();
+      appendInfo(bar, state.name, true);
+      const first = entries.find(e => e.timestamp), last = [...entries].reverse().find(e => e.timestamp);
+      if (first) appendInfo(bar, `시작 ${new Date(first.timestamp).toLocaleString('ko-KR')}`);
+      if (last) appendInfo(bar, `마지막 ${new Date(last.timestamp).toLocaleString('ko-KR')}`);
+      if (entries[0].session_id) appendInfo(bar, `세션 ${entries[0].session_id}`);
+      const stats = [ ['기록 구간', seconds(elapsed)], ['전체 이벤트', count(entries.length)], ['오류 이벤트', count(errors)], ['대화 발화', count(speech)], ['처리 턴', count(turns)] ];
+      const container = $('stats'); container.replaceChildren();
+      for (const [name, value] of stats) { const card = el('div','stat' + (name === '오류 이벤트' && errors ? ' error' : '')); card.append(el('div','label',name),el('div','value',value)); container.append(card); }
+    }
+    function renderErrors() {
+      const errors = state.entries.filter(isError), box = $('errors'); box.replaceChildren();
+      $('error-count').textContent = `${count(errors.length)}개 이벤트`;
+      if (!errors.length) { empty(box,'오류로 기록된 이벤트가 없습니다.'); return; }
+      for (const e of errors) {
+        const card = el('article','error-card'), top = el('div','top');
+        top.append(el('strong','',label(e.stage)),el('span','badge error',e.error_type || '오류'),el('span','small',`+${seconds(e.elapsed_ms)}${e.turn ? ` · 턴 ${e.turn}` : ''}`));
+        card.append(top);
+        const detail = e.error !== undefined ? e.error : e.errors !== undefined ? JSON.stringify(e.errors) : '오류 메시지가 기록되지 않았습니다.';
+        card.append(el('p','',detail));
+        if (Number.isFinite(Number(e.duration_ms))) card.append(el('div','small',`처리 시간 ${seconds(e.duration_ms)}`));
+        box.append(card);
+      }
+    }
+    function renderConversation() {
+      const speech = state.entries.filter(e => e.stage === 'assistant.response' || e.stage === 'user.transcript');
+      const box = $('conversation'); box.replaceChildren(); $('speech-count').textContent = `${count(speech.length)}개 발화`;
+      if (!speech.length) { empty(box,'대화 내용이 기록되지 않았습니다.'); return; }
+      for (const e of speech) {
+        const assistant = e.stage === 'assistant.response';
+        const card = el('article',`speech ${assistant ? 'assistant' : 'user'}`), top = el('div','top');
+        top.append(el('strong','',assistant ? '상담사' : '상대방'),el('span','small',`+${seconds(e.elapsed_ms)}${e.turn ? ` · 턴 ${e.turn}` : ''}`));
+        card.append(top, el('p','',e.text ?? '(텍스트 없음)')); box.append(card);
+      }
+    }
+    function renderDurations() {
+      const groups = new Map();
+      for (const e of state.entries) {
+        let ms, key = e.stage;
+        if (e.stage === 'turn.response_ready' && Number.isFinite(Number(e.since_utterance_end_ms))) ms = Number(e.since_utterance_end_ms);
+        else if (e.status !== 'started' && Number.isFinite(Number(e.duration_ms))) ms = Number(e.duration_ms);
+        else continue;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(ms);
+      }
+      const box = $('durations'); box.replaceChildren();
+      if (!groups.size) { empty(box,'처리 시간(duration_ms)이 기록된 단계가 없습니다.'); return; }
+      const heading = el('div','duration-row heading');
+      for (const text of ['단계','횟수','합계','평균','최대']) heading.append(el('span','',text));
+      box.append(heading);
+      const rows = [...groups].map(([stage, values]) => ({stage, values, total:values.reduce((a,b) => a+b,0)})).sort((a,b) => b.total-a.total);
+      const max = rows[0].total || 1;
+      for (const row of rows) {
+        const item = el('div','duration-row'), name = el('div','stage',label(row.stage)), track = el('div','bar-track'), bar = el('div','bar');
+        bar.style.width = `${100 * row.total / max}%`; track.append(bar); name.append(track);
+        item.append(name,el('span','',count(row.values.length)),el('span','',seconds(row.total)),el('span','',seconds(row.total/row.values.length)),el('span','',seconds(Math.max(...row.values))));
+        box.append(item);
+      }
+    }
+    function preview(e) {
+      if (e.error !== undefined) return String(e.error);
+      if (e.text !== undefined) return String(e.text);
+      if (e.command !== undefined) return `명령: ${e.command}`;
+      if (e.response !== undefined) return `응답: ${typeof e.response === 'string' ? e.response : JSON.stringify(e.response)}`;
+      if (e.verdict !== undefined) return `판정: ${e.verdict}`;
+      if (e.value !== undefined) return `값: ${typeof e.value === 'string' ? e.value : JSON.stringify(e.value)}`;
+      if (e.error_type !== undefined) return `오류 유형: ${e.error_type}`;
+      return '';
+    }
+    function renderEvents() {
+      const search = $('search').value.trim().toLocaleLowerCase(), stage = $('stageFilter').value, status = $('statusFilter').value;
+      const filtered = state.entries.filter(e => (!stage || e.stage === stage) && (!status || (status === 'event' ? !e.status : e.status === status || (status === 'error' && e.stage === 'call.error'))) && (!search || e._search.includes(search)));
+      $('visible-count').textContent = `${count(filtered.length)}개 검색 결과`;
+      const box = $('events'); box.replaceChildren();
+      if (!filtered.length) { empty(box,'조건에 맞는 이벤트가 없습니다.'); $('more').hidden = true; return; }
+      const fragment = document.createDocumentFragment();
+      for (const e of filtered.slice(0,state.limit)) {
+        const card = el('article','event'), time = el('div','event-time',`+${seconds(e.elapsed_ms)}`), main = el('div','main'), top = el('div','top');
+        top.append(el('strong','',label(e.stage)),el('span',`badge ${e.status || ''}`,statusText(e.status)));
+        if (e.turn !== undefined) top.append(el('span','small',`턴 ${e.turn}`));
+        if (Number.isFinite(Number(e.duration_ms))) top.append(el('span','small',`소요 ${seconds(e.duration_ms)}`));
+        else if (e.stage === 'turn.response_ready' && Number.isFinite(Number(e.since_utterance_end_ms))) top.append(el('span','small',`발화 종료 후 ${seconds(e.since_utterance_end_ms)}`));
+        main.append(top);
+        const summary = preview(e); if (summary) main.append(el('div','preview',summary));
+        const detail = el('details'), title = el('summary','',`원본 필드 보기 · ${e._line}행`), pre = el('pre','',JSON.stringify(Object.fromEntries(Object.entries(e).filter(([key]) => !key.startsWith('_'))),null,2));
+        detail.append(title,pre); main.append(detail); card.append(time,main); fragment.append(card);
+      }
+      box.append(fragment);
+      $('more').hidden = filtered.length <= state.limit;
+      $('more').textContent = `더 보기 (${count(filtered.length - state.limit)}개 남음)`;
+    }
+    function render() { renderSummary(); renderErrors(); renderConversation(); renderDurations(); renderEvents(); }
+    $('pick').addEventListener('click', e => { e.stopPropagation(); $('file').click(); });
+    $('dropzone').addEventListener('click', () => $('file').click());
+    $('dropzone').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
+    $('file').addEventListener('change', async e => { const file = e.target.files[0]; if (file) parseLog(await file.text(), file.name); e.target.value = ''; });
+    for (const type of ['dragenter','dragover']) $('dropzone').addEventListener(type, e => { e.preventDefault(); $('dropzone').classList.add('dragover'); });
+    for (const type of ['dragleave','drop']) $('dropzone').addEventListener(type, e => { e.preventDefault(); $('dropzone').classList.remove('dragover'); });
+    $('dropzone').addEventListener('drop', async e => { const file = e.dataTransfer.files[0]; if (file) parseLog(await file.text(), file.name); });
+    $('analyzePaste').addEventListener('click', () => parseLog($('paste').value, '붙여넣은 JSONL'));
+    $('reset').addEventListener('click', () => { state.entries = []; state.invalid = []; $('report').hidden = true; $('reset').hidden = true; $('paste').value = ''; showMessage(''); });
+    for (const id of ['search','stageFilter','statusFilter']) $(id).addEventListener(id === 'search' ? 'input' : 'change', () => { state.limit = 150; renderEvents(); });
+    $('more').addEventListener('click', () => { state.limit += 150; renderEvents(); });
+  </script>
+</body>
+</html>

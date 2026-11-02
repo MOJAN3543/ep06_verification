@@ -258,6 +258,13 @@ class ProviderTests(unittest.TestCase):
         p=self.provider(lambda req:httpx.Response(200,json={'choices':[{'message':{'content':'{"kind":"YES", "value": 42}'}}]}))
         with self.assertRaises(ValidationError): p.interpret(Dialogue(request(),ROOT/'agent.json'),'네')
 
+    def test_llm_http_error_includes_response_detail(self):
+        p=self.provider(lambda req:httpx.Response(400,json={'error':{'message':'unsupported parameter: temperature'}}))
+        with self.assertRaises(httpx.HTTPStatusError) as error:
+            p.interpret(Dialogue(request(),ROOT/'agent.json'),'네')
+        self.assertIn('400 Bad Request',str(error.exception))
+        self.assertIn('unsupported parameter: temperature',str(error.exception))
+
 class APITests(unittest.TestCase):
     def test_post_get_auth_validation_and_unknown_id(self):
         with tempfile.TemporaryDirectory() as tmp:
