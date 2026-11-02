@@ -18,6 +18,8 @@ docker compose up --build
 
 서버 시작만으로 새 전화를 생성하지 않습니다. **POST 요청을 접수하면 실제 발신 큐에 들어갑니다.** 이전 실행에서 남아 있던 미처리 PENDING 요청은 재시작 시 이어서 처리합니다. 기본 포트 바인딩은 `127.0.0.1:8000`입니다. `BACKEND_PORT=9000`으로 설정하면 호스트와 컨테이너 모두 9000 포트를 사용하며, API 문서는 `http://localhost:9000/docs`에서 확인할 수 있습니다.
 
+Nginx Proxy Manager(NPM)가 별도 Docker 컨테이너에서 호스트의 포트로 접속한다면 `.env`에 `BACKEND_PORT=8020`, `BACKEND_BIND_HOST=0.0.0.0`을 설정하고 `docker compose up -d --build`로 재생성합니다. NPM의 Forward Scheme은 `http`, Forward Hostname/IP는 백엔드 호스트의 컨테이너에서 접근 가능한 IP, Forward Port는 `8020`으로 설정합니다. NPM 컨테이너의 `127.0.0.1`은 백엔드 호스트가 아니라 NPM 컨테이너 자신을 가리킵니다. 8020 포트는 필요한 프록시에서만 접근할 수 있도록 방화벽을 설정합니다. NPM이 호스트에서 직접 실행 중이면 기본 `BACKEND_BIND_HOST=127.0.0.1`을 유지할 수 있습니다. `/healthz`는 인증 없이 연결 상태를 확인하는 경로입니다.
+
 호스트에서 직접 실행하려면:
 
 ```bash
