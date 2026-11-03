@@ -151,7 +151,9 @@ class Session:
         self.play(self.dialogue.last_text)
         terminal = False
         terminal_reason = None
-        for self.turn in range(1,self.s.max_turns+1):
+        handled_turns = 0
+        while handled_turns < self.s.max_turns or terminal:
+            self.turn += 1
             utterance, reason = self.wait_input(finishing=terminal)
             if reason:
                 if reason == 'GOODBYE_FINISHED':
@@ -175,17 +177,25 @@ class Session:
             if not text:
                 continue
             speech = self.overlap(utterance)
+            spoken_text = speech['text'] if speech else self.dialogue.last_text
+            conversation = speech['state'] if speech else self.dialogue.state()
+            with self.log.span('jev',turn=self.turn) as trace:
+                trace['input'] = {'utterance':text, 'assistantSpeech':spoken_text,
+                                  'conversation':conversation,'overlapping':bool(speech)}
+                result = self.providers.classify_utterance(
+                    text,spoken_text,conversation,overlapping=bool(speech))
+                trace['output'] = result
+            verdict = result['verdict']
+            if verdict == 'IGNORE':
+                self.log.emit('turn.ignored',turn=self.turn,reason='context_irrelevant',text=text)
+                continue
             if speech:
-                with self.log.span('jev',turn=self.turn) as trace:
-                    trace['input'] = {'utterance':text, 'assistantSpeech':speech['text'],
-                                      'conversation':speech['state']}
-                    verdict = self.providers.classify_overlap(text,speech['text'],speech['state'])
-                    trace['output'] = {'verdict':verdict}
                 self.log.emit('barge_in',verdict=verdict,turn=self.turn)
                 if verdict == 'BACKCHANNEL':
                     self.backchannels.append(text)
                     continue
                 self.interrupt()
+            handled_turns += 1
             # Include acknowledgments exactly once as part of the next user input.
             combined = ' '.join([*self.backchannels,text])
             self.backchannels.clear()

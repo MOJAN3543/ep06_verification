@@ -222,15 +222,33 @@ class ProviderTests(unittest.TestCase):
             self.assertEqual(req.headers['authorization'],'Bearer jev-test')
             self.assertEqual(body['model'],'typesafe/jev-latest')
             self.assertEqual(body['questions']['interrupt']['type'],'noul')
-            return httpx.Response(200,json={'answers':{'interrupt':{'noul':.99},'backchannel':{'noul':.01}}})
+            self.assertEqual(body['questions']['irrelevant']['type'],'noul')
+            self.assertTrue(body['state']['overlapping'])
+            return httpx.Response(200,json={'answers':{'irrelevant':{'noul':.01},
+                                                     'interrupt':{'noul':.99},'backchannel':{'noul':.01}}})
         self.assertEqual(self.provider(handler).classify_overlap('아니오','안내',{}),'INTERRUPT')
 
     def test_jev_backchannel_uncertain_and_invalid(self):
         for a,b,want in ((.01,.99,'BACKCHANNEL'),(.5,.5,'INTERRUPT')):
-            p=self.provider(lambda req:httpx.Response(200,json={'answers':{'interrupt':{'noul':a},'backchannel':{'noul':b}}}))
+            p=self.provider(lambda req:httpx.Response(200,json={'answers':{'irrelevant':{'noul':.01},
+                'interrupt':{'noul':a},'backchannel':{'noul':b}}}))
             self.assertEqual(p.classify_overlap('네네','안내',{}),want)
-        p=self.provider(lambda req:httpx.Response(200,json={'answers':{'interrupt':{'noul':'true'},'backchannel':{'noul':1}}}))
+        p=self.provider(lambda req:httpx.Response(200,json={'answers':{'irrelevant':{'noul':.01},
+            'interrupt':{'noul':'true'},'backchannel':{'noul':1}}}))
         with self.assertRaises(ValueError): p.classify_overlap('네','안내',{})
+
+    def test_jev_ignores_only_clearly_irrelevant_nonoverlap(self):
+        def handler(req):
+            body=json.loads(req.content)
+            self.assertEqual(set(body['questions']),{'irrelevant'})
+            self.assertFalse(body['state']['overlapping'])
+            return httpx.Response(200,json={'answers':{'irrelevant':{'noul':.95}}})
+        result=self.provider(handler).classify_utterance('감사합니다','관계자분 맞으세요?',{})
+        self.assertEqual(result['verdict'],'IGNORE')
+        self.assertEqual(result['scores']['irrelevant'],.95)
+        uncertain=self.provider(lambda req:httpx.Response(200,json={
+            'answers':{'irrelevant':{'noul':.5}}})).classify_utterance('네','관계자분 맞으세요?',{})
+        self.assertEqual(uncertain['verdict'],'PROCESS')
 
     def test_stt_rejects_eight_khz_and_sends_sixteen_khz(self):
         seen=[]

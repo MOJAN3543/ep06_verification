@@ -29,10 +29,12 @@ class FakeProviders:
         self.events.append(('stt',path.name))
         return self.scenario[int(path.stem.split('-')[1])-1]['text']
 
-    def classify_overlap(self,text,spoken,state):
+    def classify_utterance(self,text,spoken,state,*,overlapping=False):
         self.events.append(('jev',text))
         if self.fail_jev: raise RuntimeError('Jev offline')
-        return 'BACKCHANNEL' if text=='네네' else 'INTERRUPT'
+        ignored=any(entry['text']==text and entry.get('irrelevant') for entry in self.scenario)
+        verdict='IGNORE' if ignored else 'PROCESS' if not overlapping else 'BACKCHANNEL' if text=='네네' else 'INTERRUPT'
+        return {'verdict':verdict,'scores':{'irrelevant':.99 if ignored else .01}}
 
     def interpret(self,dialogue,text):
         self.inputs.append(text); self.events.append(('llm',text))
@@ -79,7 +81,7 @@ class FakeAudio:
             entry=self.scenario[self.sent]
             if self.plays>=entry['play']:
                 self.sent+=1
-                started=entry.get('started',self.started+.001)
+                started=entry.get('started',self.started+1.001 if entry.get('after_playback') else self.started+.001)
                 return Utterance(self.folder/f'u-{self.sent}.wav',self.sent,.5,time.monotonic(),started)
         time.sleep(.005)
         return None
@@ -174,6 +176,40 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.providers.inputs,['끊어주세요'])
         self.assertEqual(len([n for n in names if n=='stt']),1)
         self.assertTrue(self.modem.closed)
+
+    def test_irrelevant_transcript_during_playback_does_not_interrupt_or_reach_llm(self):
+        result=self.run_call([{'play':1,'text':'감사합니다','irrelevant':True},
+                              {'play':1,'text':'네 관계자입니다'},
+                              {'play':2,'text':'네 맞습니다'}])
+        self.assertEqual(result['status'],'COMPLETED')
+        self.assertEqual(self.providers.inputs,['네 관계자입니다','네 맞습니다'])
+        first_jev=self.events.index(('jev','감사합니다'))
+        second_stt=next(i for i,e in enumerate(self.events) if e==('stt','u-2.wav'))
+        self.assertNotIn('stop',[e[0] for e in self.events[first_jev:second_stt]])
+        log_file=next((self.folder/'calls'/self.cid).glob('call-*.jsonl'))
+        entries=[json.loads(line) for line in log_file.read_text().splitlines()]
+        self.assertTrue(any(e['stage']=='turn.ignored' and e['text']=='감사합니다' for e in entries))
+
+    def test_irrelevant_transcript_after_playback_is_ignored(self):
+        result=self.run_call([{'play':1,'text':'감사합니다','irrelevant':True,'after_playback':True},
+                              {'play':1,'text':'네 관계자입니다'},
+                              {'play':2,'text':'네 맞습니다'}])
+        self.assertEqual(result['status'],'COMPLETED')
+        self.assertNotIn('감사합니다',self.providers.inputs)
+        log_file=next((self.folder/'calls'/self.cid).glob('call-*.jsonl'))
+        entries=[json.loads(line) for line in log_file.read_text().splitlines()]
+        jev=next(e for e in entries if e['stage']=='jev' and e['status']=='ok')
+        self.assertFalse(jev['input']['overlapping'])
+        self.assertEqual(jev['output']['verdict'],'IGNORE')
+
+    def test_irrelevant_transcripts_do_not_exhaust_turn_limit(self):
+        self.s.max_turns=2
+        result=self.run_call([{'play':1,'text':'감사합니다','irrelevant':True},
+                              {'play':1,'text':'감사합니다','irrelevant':True},
+                              {'play':1,'text':'네 관계자입니다'},
+                              {'play':2,'text':'네 맞습니다'}])
+        self.assertEqual(result['status'],'COMPLETED')
+        self.assertEqual(self.providers.inputs,['네 관계자입니다','네 맞습니다'])
 
     def test_partial_stop_retains_answer(self):
         result=self.run_call([{'play':1,'text':'네 관계자'},{'play':2,'text':'네 맞아요'},{'play':3,'text':'끊어주세요'}],single=False)
