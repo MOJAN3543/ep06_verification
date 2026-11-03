@@ -14,6 +14,8 @@ SENTENCE_END = re.compile(r'''[.!?。？！]+["'”’）)\]]*(?=\s|[가-힣]|$)
 def with_tts_pauses(text: str) -> str:
     def add_break(match):
         following = text[match.end():].lstrip()
+        if not following:
+            return match.group()
         if following.startswith('<break'):
             return match.group()
         separator = ' ' if following and not text[match.end()].isspace() else ''
@@ -90,36 +92,58 @@ class Providers:
             content = content.split('\n',1)[1].rsplit('```',1)[0].strip()
         return Interpretation.model_validate_json(content)
 
-    def classify_overlap(self, text, spoken_text, state):
+    def classify_utterance(self, text, spoken_text, state, *, overlapping=False):
         s = self.settings
+        questions = {
+            'irrelevant': {'type':'noul','instructions':
+                '상대 발화가 현재 상담사의 질문과 대화 흐름에 명백히 맞지 않아 무시해야 하는가? '
+                '음성 인식 오류로 보이는 맥락 밖 인사나 문구는 true. '
+                '질문에 대한 짧은 네/아니요, 정보 답변, 정정, 되묻기, 명시적 통화 종료 요청, '
+                '재생 중 단순 맞장구는 false. 판단이 애매하면 false.',
+                'criteria': {
+                    'true':'현재 질문이나 안내와 무관하며 대화에 반영하면 안 되는 문구',
+                    'false':'답변, 정정, 질문, 종료 요청 또는 재생 중 자연스러운 맞장구'
+                }}
+        }
+        if overlapping:
+            questions.update({
+                'interrupt': {'type':'noul','instructions':
+                    '상대 발화는 상담사의 말을 끊고 정정/질문/답변하거나 통화를 끝내려는 의도인가? '
+                    '아니오, 저기 근데요, 잠깐만요, 끊어주세요, 구체적 정보 정정은 true. 단순 경청 네네/음은 false. '
+                    '질문에 대한 실제 답변과 단순 맞장구를 대화 맥락과 질문 재생 시점을 고려하여 구분한다.'},
+                'backchannel': {'type':'noul','instructions':
+                    '이 말은 정보 확인의 확정 답변이나 질문/정정/거부가 아닌 단순 경청 추임새인가? '
+                    '단순 네네/아/음은 true. 종료 요청, 아니오, 구체적인 값 확인은 false.'}
+            })
         response = self.http.post(s.jev_url, timeout=s.jev_timeout,
             headers={'Authorization': f'Bearer {s.jev_api_key.get_secret_value()}'},
             json={'model':s.jev_model,
-                  'state':{'utterance':text,'assistantSpeech':spoken_text,'conversation':state},
-                  'questions': {
-                      'interrupt': {'type':'noul','instructions':
-                          '상대 발화는 상담사의 말을 끊고 정정/질문/답변하거나 통화를 끝내려는 의도인가? '
-                          '아니오, 저기 근데요, 잠깐만요, 끊어주세요, 구체적 정보 정정은 true. 단순 경청 네네/음은 false. '
-                          '질문에 대한 실제 답변과 단순 맞장구를 대화 맥락과 질문 재생 시점을 고려하여 구분한다.'},
-                      'backchannel': {'type':'noul','instructions':
-                          '이 말은 정보 확인의 확정 답변이나 질문/정정/거부가 아닌 단순 경청 추임새인가? '
-                          '단순 네네/아/음은 true. 종료 요청, 아니오, 구체적인 값 확인은 false.'}
-                  }})
+                  'state':{'utterance':text,'assistantSpeech':spoken_text,
+                           'conversation':state,'overlapping':overlapping},
+                  'questions':questions})
         response.raise_for_status()
         answers = response.json()['answers']
-        probabilities = []
-        for key in ('interrupt','backchannel'):
+        scores = {}
+        for key in questions:
             p = answers[key]['noul']
             if isinstance(p, bool) or not isinstance(p,(float,int)) or not 0 <= p <= 1:
                 raise ValueError('Jev noul 응답 형식 오류')
-            probabilities.append(p)
-        interrupt, backchannel = probabilities
-        if interrupt >= s.jev_threshold:
-            return 'INTERRUPT'
-        if backchannel >= s.jev_threshold:
-            return 'BACKCHANNEL'
-        # Never silently discard an uncertain utterance: yield floor and process it.
-        return 'INTERRUPT'
+            scores[key] = p
+        if scores['irrelevant'] >= s.jev_threshold:
+            verdict = 'IGNORE'
+        elif not overlapping:
+            verdict = 'PROCESS'
+        elif scores['interrupt'] >= s.jev_threshold:
+            verdict = 'INTERRUPT'
+        elif scores['backchannel'] >= s.jev_threshold:
+            verdict = 'BACKCHANNEL'
+        else:
+            # Uncertain utterances still get a chance to be interpreted.
+            verdict = 'INTERRUPT'
+        return {'verdict':verdict,'scores':scores}
+
+    def classify_overlap(self, text, spoken_text, state):
+        return self.classify_utterance(text,spoken_text,state,overlapping=True)['verdict']
 
     def synthesize(self, text: str, folder: Path):
         s = self.settings
