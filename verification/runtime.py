@@ -161,8 +161,11 @@ class Session:
                 if reason != 'REMOTE_HANGUP':
                     self.say_goodbye(self.dialogue.template('timeout'))
                 return reason
-            with self.log.span('stt',turn=self.turn):
-                text = self.providers.transcribe(self.audio.prepare_for_stt(utterance))
+            with self.log.span('stt',turn=self.turn) as trace:
+                prepared = self.audio.prepare_for_stt(utterance)
+                trace['input'] = {'audio_file':prepared.name}
+                text = self.providers.transcribe(prepared)
+                trace['output'] = {'text':text}
             if text:
                 self.log.emit('user.transcript',turn=self.turn,text=text)
                 print(json.dumps({'call_id':self.call_id,'stage':'user.transcript',
@@ -173,8 +176,11 @@ class Session:
                 continue
             speech = self.overlap(utterance)
             if speech:
-                with self.log.span('jev',turn=self.turn):
+                with self.log.span('jev',turn=self.turn) as trace:
+                    trace['input'] = {'utterance':text, 'assistantSpeech':speech['text'],
+                                      'conversation':speech['state']}
                     verdict = self.providers.classify_overlap(text,speech['text'],speech['state'])
+                    trace['output'] = {'verdict':verdict}
                 self.log.emit('barge_in',verdict=verdict,turn=self.turn)
                 if verdict == 'BACKCHANNEL':
                     self.backchannels.append(text)
@@ -183,8 +189,10 @@ class Session:
             # Include acknowledgments exactly once as part of the next user input.
             combined = ' '.join([*self.backchannels,text])
             self.backchannels.clear()
-            with self.log.span('llm.interpret',turn=self.turn):
+            with self.log.span('llm.interpret',turn=self.turn) as trace:
+                trace['input'] = {'state':self.dialogue.state(), 'transcript':combined}
                 decision = self.providers.interpret(self.dialogue,combined)
+                trace['output'] = decision.model_dump(mode='json')
             if not self.active():
                 return terminal_reason if terminal else 'REMOTE_HANGUP'
             if self.stop.is_set():

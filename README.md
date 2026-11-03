@@ -176,3 +176,4 @@ python -m unittest discover -s tests -v
 `docker compose logs -f verification`에서는 재생을 시작한 상담사 답변(`assistant.response`)과 STT 전사(`user.transcript`)가 통화 ID·턴과 함께 한 줄 JSON으로 출력됩니다. 모뎀·오디오 상세 이벤트는 통화별 JSONL 파일에서 확인합니다. 서버 시작과 오류 등 기본 운영 로그는 별도로 출력될 수 있습니다.
 
 Jev는 [공식 System One의 noul 요청·응답 계약](https://docs.typesafe.ai/api/system-one)을 참고하되, URL과 모델은 요청에서 지정한 게이트웨이 값을 사용합니다. 해당 게이트웨이의 실제 인증과 호환 응답은 운영 키로 확인해야 합니다. TTS 계약은 [ElevenLabs 공식 문서](https://elevenlabs.io/docs/api-reference/text-to-speech/convert)를 참고했습니다.
+TTS는 발화 속도 `0.98`로 요청하며 마침표·물음표·느낌표 뒤에 `<break time="0.2s" />`를 넣습니다. 소수점과 이미 들어 있는 쉼 태그는 중복 처리하지 않습니다.

@@ -16,7 +16,7 @@ from verification.api import create_app
 from verification.config import Settings
 from verification.dialogue import Dialogue
 from verification.models import CallRequest, Interpretation
-from verification.providers import Providers
+from verification.providers import Providers, with_tts_pauses
 from verification.store import Store, QueueFull
 from verification.worker import Worker
 
@@ -243,14 +243,27 @@ class ProviderTests(unittest.TestCase):
     def test_tts_model_voice_and_cache(self):
         seen=[]
         p=self.provider(lambda req:(seen.append(req) or httpx.Response(200,content=b'audio')))
-        a=p.synthesize('안녕하세요',self.folder); b=p.synthesize('안녕하세요',self.folder)
+        a=p.synthesize('안녕하세요. 무엇을 도와드릴까요?',self.folder)
+        b=p.synthesize('안녕하세요. 무엇을 도와드릴까요?',self.folder)
         self.assertEqual(a,b); self.assertEqual(len(seen),1)
-        self.assertEqual(json.loads(seen[0].content)['model_id'],'eleven_multilingual_v2')
+        body=json.loads(seen[0].content)
+        self.assertEqual(body['model_id'],'eleven_multilingual_v2')
+        self.assertEqual(body['voice_settings']['speed'],0.98)
+        self.assertEqual(body['text'],'안녕하세요. <break time="0.2s" /> 무엇을 도와드릴까요? <break time="0.2s" />')
         self.assertEqual(seen[0].url.path,'/v1/text-to-speech/voice-test')
         p.settings.elevenlabs_voice_id='another-voice'
-        c=p.synthesize('안녕하세요',self.folder)
+        c=p.synthesize('안녕하세요. 무엇을 도와드릴까요?',self.folder)
         self.assertNotEqual(a,c); self.assertEqual(len(seen),2)
         self.assertEqual(seen[1].url.path,'/v1/text-to-speech/another-voice')
+
+    def test_tts_pause_rule_skips_decimals_and_existing_breaks(self):
+        tag='<break time="0.2s" />'
+        self.assertEqual(with_tts_pauses('0.98입니다.다음은? 네! 끝.'),
+                         f'0.98입니다. {tag} 다음은? {tag} 네! {tag} 끝. {tag}')
+        self.assertEqual(with_tts_pauses(f'첫 문장. {tag} 다음 문장.'),
+                         f'첫 문장. {tag} 다음 문장. {tag}')
+        self.assertEqual(with_tts_pauses('정말?! 네... 다음입니다.'),
+                         f'정말?! {tag} 네... {tag} 다음입니다. {tag}')
 
     def test_llm_schema_and_no_unvalidated_output(self):
         p=self.provider(lambda req:httpx.Response(200,json={'choices':[{'message':{'content':'{"kind":"YES"}'}}]}))

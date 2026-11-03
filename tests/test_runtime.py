@@ -131,6 +131,14 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual({entry['stage'] for entry in content_logs},
                          {'assistant.response','user.transcript'})
         self.assertEqual({entry['call_id'] for entry in content_logs},{self.cid})
+        log_file=next((self.folder/'calls'/self.cid).glob('call-*.jsonl'))
+        events=[json.loads(line) for line in log_file.read_text().splitlines()]
+        stt=[entry for entry in events if entry['stage']=='stt' and entry['status']=='ok']
+        llm=[entry for entry in events if entry['stage']=='llm.interpret' and entry['status']=='ok']
+        self.assertEqual([entry['output']['text'] for entry in stt],['네 관계자입니다','네 맞습니다'])
+        self.assertTrue(all(entry['input']['audio_file'].endswith('.wav') for entry in stt))
+        self.assertEqual(llm[0]['input']['transcript'],'네 관계자입니다')
+        self.assertEqual(llm[0]['output']['identity'],'YES')
         names=[e[0] for e in self.events]
         self.assertLess(names.index('tts'),names.index('dial'))
         self.assertLess(names.index('convert_tts'),names.index('dial'))
@@ -148,6 +156,13 @@ class RuntimeTests(unittest.TestCase):
         second_stt=next(i for i,e in enumerate(self.events) if e==('stt','u-2.wav'))
         self.assertNotIn('stop',[e[0] for e in self.events[first_jev:second_stt]])
         self.assertEqual(sum('네네' in t for t in self.providers.inputs),1)
+        log_file=next((self.folder/'calls'/self.cid).glob('call-*.jsonl'))
+        entries=[json.loads(line) for line in log_file.read_text().splitlines()]
+        jev=next(entry for entry in entries if entry['stage']=='jev' and entry['status']=='ok')
+        self.assertEqual(jev['input']['utterance'],'네네')
+        self.assertIn('assistantSpeech',jev['input'])
+        self.assertIn('conversation',jev['input'])
+        self.assertEqual(jev['output']['verdict'],'BACKCHANNEL')
 
     def test_interrupt_stops_only_after_jev_and_reuses_transcript(self):
         result=self.run_call([{'play':1,'text':'끊어주세요'}])
