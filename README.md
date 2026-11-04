@@ -93,7 +93,7 @@ curl --fail-with-body \
 | COMPLETED | 모든 필드를 확인하고 통화를 마침 |
 | FAILED | 연결 실패, 확인 미완료, 응답 거부, 기술적 실패 등 |
 
-주요 `failureReason`: `CONNECTION_FAILED`, `NO_ANSWER_OR_REJECTED`, `WRONG_TARGET`, `IDENTITY_UNCONFIRMED`, `USER_REQUESTED_STOP`, `REMOTE_HANGUP`, `INPUT_TIMEOUT`, `CALL_TIME_LIMIT`, `TURN_LIMIT`, `PROCESSING_ERROR`, `SERVER_RESTARTED`, `SERVER_SHUTDOWN`.
+주요 `failureReason`: `CONNECTION_FAILED`, `NO_ANSWER_OR_REJECTED`, `WRONG_TARGET`, `IDENTITY_UNCONFIRMED`, `USER_REQUESTED_STOP`, `REMOTE_HANGUP`, `INPUT_TIMEOUT`, `WAIT_TIMEOUT`, `CALL_TIME_LIMIT`, `TURN_LIMIT`, `PROCESSING_ERROR`, `SERVER_RESTARTED`, `SERVER_SHUTDOWN`.
 
 통화 도중 종료를 요청하면 인사 후 종료하며 미수집 항목이 있으면 FAILED입니다. 그 전에 확인한 답변은 보존합니다. 모든 답변을 수집한 뒤 마무리 중 종료를 요청하거나 상대방이 먼저 끊으면 COMPLETED입니다. STT/TTS/Jev 등의 기술적 실패는 부분 답변과 함께 FAILED로 남깁니다. 기술적 실패 후 자동 재발신은 하지 않습니다.
 
@@ -109,7 +109,7 @@ curl --fail-with-body \
 | STT | 기존 `mlapi.run` Whisper 호환 `/v1/audio/transcriptions`, 기본 `whisper-large-v3` |
 | 의미 분석 | OpenAI 호환 게이트웨이의 `/chat/completions`, 기본 `gpt-6.1-terra` (`temperature` 미지정) |
 | TTS | ElevenLabs `/v1/text-to-speech/{voice_id}` (`ELEVENLABS_VOICE_ID`), 기본 모델 `eleven_multilingual_v2` |
-| 발화 중단 판정 | 요청에 지정된 Jev `/v1/decisions`, `typesafe/jev-latest` |
+| 발화 제어·답변 분류·끼어들기 판정 | 요청에 지정된 Jev `/v1/decisions`, `typesafe/jev-latest` |
 | HTTP/저장 | FastAPI, SQLite WAL |
 
 모뎀 오디오 기본값 `QAUDMOD=3`, `QRXGAIN=8192`, `QMIC=16384,1024`, `QSIDET=0`을 기존 구성에서 이어받았습니다. 통화 전 값을 읽고 설정을 검증한 뒤 종료 시 복원합니다. GPS NMEA 출력 충돌을 방지하고, 종료 시 `QPCMV=0`을 보냅니다. 실제 Voice over USB 지원 여부는 모뎀 펌웨어와 통신망에 달려 있습니다.
@@ -118,7 +118,7 @@ STT 입력은 **항상 FFmpeg로 16kHz / mono / PCM16 WAV로 변환**합니다. 
 
 ## 대화 규칙
 
-상태 머신이 질문 진행과 완료 여부를 관리합니다. LLM이 상태나 임의의 필드를 직접 수정하지 않습니다. LLM의 의미 분석 결과는 Pydantic으로 검증합니다.
+상태 머신이 질문 진행과 완료 여부를 관리합니다. Jev는 각 발화를 `YES/NO/VALUE/UNCLEAR`와 `STOP/WAIT/CONTINUE`로 분류합니다. 확신도 기준 이상인 단순 `YES/NO/UNCLEAR`는 상태 머신에 바로 전달하고, 구체적인 값·정정·질문이 담긴 `VALUE` 또는 확신도가 낮은 판정은 LLM으로 해석합니다. LLM이 상태나 임의의 필드를 직접 수정하지 않습니다. LLM의 의미 분석 결과는 Pydantic으로 검증합니다.
 
 - 먼저 대상 매장 관계자인지 확인합니다. 이때의 “네”를 첫 질문의 답으로 저장하지 않습니다. 부정하면 종료하고, 확인 불가가 반복되면 FAILED로 마칩니다.
 - VALUE_CONFIRMATION은 예상 값이 현재 사실인지 묻습니다. 예상 값에 “아니요”라고 하면 현재 등록 값을 다시 묻습니다. 문자열에서 예상 값 부정만으로 기존 값이 맞다고 단정하지 않습니다.
@@ -134,10 +134,10 @@ STT 입력은 **항상 FFmpeg로 16kHz / mono / PCM16 WAV로 변환**합니다. 
 녹음 스레드는 TTS 재생과 STT/Jev/LLM/TTS 요청 중에도 계속 동작합니다. 기본 600ms 무음으로 발화 종료를 판정합니다.
 
 1. 녹음을 16kHz로 변환해 STT를 수행한 뒤, 모든 비어 있지 않은 인식 텍스트를 Jev로 검사합니다.
-2. Jev는 현재 질문·안내와 명백히 무관한 입력인지 `irrelevant`로 판정합니다. 발화 시작 시각이 TTS 재생 구간과 겹쳤으면 `interrupt`, `backchannel`도 같은 요청에서 판정합니다.
+2. Jev는 현재 질문·안내와 명백히 무관한 입력인지 `irrelevant`로 판정하고, `STOP/WAIT/CONTINUE`와 `YES/NO/VALUE/UNCLEAR`를 함께 고릅니다. 발화 시작 시각이 TTS 재생 구간과 겹쳤으면 `interrupt`, `backchannel`도 같은 요청에서 판정합니다.
 3. 명백히 무관한 입력은 `turn.ignored`로 기록하고 대화에 반영하지 않습니다. 재생 중인 TTS는 계속 출력합니다. 모호한 판정은 무시하지 않습니다.
 4. 중단 의도가 기준값 이상이면 송신 재생을 중지합니다. **동일 STT 텍스트**를 재사용해 대화를 진행합니다. 단순 추임새면 재생을 유지하고 텍스트를 버퍼에 보관합니다. 예를 들어 “네네” 다음에 “아직 땡땡식당입니다”가 들어오면 다음 의미 분석 입력은 “네네 아직 땡땡식당입니다”입니다. 추임새만으로 값을 확정하지 않습니다.
-5. 모호한 끼어들기 판정은 상대에게 발언권을 주고 해석합니다. Jev 실패·응답 형식 오류는 준비된 오류 안내 후 FAILED로 종료합니다.
+5. `STOP`이면 종료 인사 후 통화를 끊습니다. `WAIT`이면 재생을 멈추고 같은 질문을 유지한 채 상대방의 다음 응답을 기다립니다. 다음 발화가 답변이면 대화를 재개하고, “이제 말씀하세요”처럼 답변이 없는 재개 신호이면 질문을 다시 읽습니다. 최초 `WAIT`부터 최대 60초(`WAIT_TIMEOUT_SECONDS`, 기본 60, 최대 60)가 지나면 종료 인사 후 끊습니다. `CONTINUE`이면 일반 답변으로 처리합니다. 모호한 끼어들기 판정은 상대에게 발언권을 주고 해석합니다. Jev 실패·응답 형식 오류는 준비된 오류 안내 후 FAILED로 종료합니다.
 
 STT가 끝났을 때 TTS가 이미 끝났더라도 실제 녹음 시작 시각을 사용하므로 중간 발화가 일반 응답으로 잘못 분류되는 것을 줄입니다. RMS VAD이며 별도 AEC는 없습니다. 실제 통화 환경의 에코·배경음에 따라 `SPEECH_RMS_THRESHOLD`, `SILENCE_SECONDS`, `JEV_THRESHOLD`를 조정해야 합니다.
 
@@ -145,9 +145,9 @@ STT가 끝났을 때 TTS가 이미 끝났더라도 실제 녹음 시작 시각�
 
 SQLite 자체가 FIFO 큐입니다. 접수는 트랜잭션으로 저장되고 worker 하나가 원자적으로 요청을 가져옵니다. 모뎀 잠금 파일과 DB 잠금 파일로 중복 worker 실행도 차단합니다. 서버는 반드시 `--workers 1`로 실행하고, 같은 모뎀에 컨테이너를 여러 개 띄우지 않습니다. `MODEM_LOCK_FILE`은 같은 모뎀을 사용하는 프로세스 사이에 공통 경로여야 합니다.
 
-발신 전 첫 인사 텍스트·TTS·8kHz 변환을 완료합니다. 첫 질문과 정상/종료/오류 안내도 미리 준비합니다. 준비 실패 시 발신하지 않습니다. 연결 후에는 녹음 스트림이 준비되는 대로 캐시된 첫 인사를 재생합니다.
+발신 전 첫 인사와 첫 질문의 TTS·8kHz 변환을 완료합니다. `agent.json`의 모든 템플릿을 통화 시작 시 확인해 변수가 없는 문구와 매장 정보만으로 완성되는 문구도 미리 준비합니다. 준비 실패 시 발신하지 않습니다. 연결 후에는 녹음 스트림이 준비되는 대로 캐시된 첫 인사를 재생합니다.
 
-빠른 응답을 위해 HTTP 연결 재사용, 600ms VAD, 템플릿 기반 질문, 통화 내 TTS/변환 결과 캐시, 제한된 LLM 출력 길이를 사용합니다. STT는 발화 단위, TTS는 완성된 음성 단위이며 스트리밍 추론은 아닙니다. 실제 응답 지연은 STT/Jev/LLM/TTS 서비스에 따라 달라지며 실측 성능을 보장하지 않습니다. `turn.response_ready.since_utterance_end_ms` 로그로 측정할 수 있습니다.
+빠른 응답을 위해 HTTP 연결 재사용, 600ms VAD, 템플릿 기반 질문과 TTS/변환 결과 캐시를 사용합니다. 변수가 없는 템플릿은 `data/tts-static/`에 MP3와 8kHz WAV를 저장해 다음 통화에서도 재사용합니다. 변수 문구는 통화별 `data/calls/<verificationId>/tts/`에 저장합니다. 공용 캐시의 파일명은 문구·음성 ID·TTS 모델·속도를 반영하므로 이 값이 바뀌면 다시 합성합니다. STT는 발화 단위, TTS는 완성된 음성 단위이며 스트리밍 추론은 아닙니다. 실제 응답 지연은 STT/Jev/LLM/TTS 서비스에 따라 달라지며 실측 성능을 보장하지 않습니다. `turn.response_ready.since_utterance_end_ms` 로그로 측정할 수 있습니다.
 
 프로세스 종료 시 진행 중 통화의 정리와 장치 해제를 기다립니다. 강제 종료 후 재시작하면 이미 worker가 가져갔던 요청은 `SERVER_RESTARTED`로 실패 처리하여 중복 발신을 피합니다. 아직 가져가지 않은 요청만 계속 처리합니다. `QUEUE_CAPACITY`는 진행 중 요청을 포함한 상한입니다.
 
