@@ -33,6 +33,17 @@ set +a
 uvicorn verification.api:app --host 127.0.0.1 --port "${BACKEND_PORT:-8000}" --workers 1
 ```
 
+### 공용 TTS 캐시 미리 생성
+
+`agent.json`에서 변수가 없는 템플릿 문구와 모든 변형을 찾아 `data/tts-static/`에 MP3와 통화용 8kHz WAV를 생성합니다. 같은 문구가 여러 템플릿에 있어도 한 번만 생성합니다. 실행 결과에 전체 고유 문구 수, 새 TTS 합성 수, WAV 생성 수, 재사용 수를 표시합니다. `.env`의 `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `TTS_MODEL`, `DATA_DIR`, `PERSONA_FILE` 설정을 사용하며 `ffmpeg`가 필요합니다.
+
+```bash
+./cache-tts.sh          # 이미 완성된 캐시는 재사용
+./cache-tts.sh --force  # 모든 문구의 MP3와 WAV를 다시 생성
+```
+
+Docker로 실행 중이라면 `docker compose exec verification /app/cache-tts.sh`를 사용할 수 있습니다. `--force`도 같은 방식으로 전달합니다. `agent.json`에 새 템플릿이나 변형을 추가하면 다음 실행에서 변수 없는 문구가 자동으로 포함됩니다. 변수에 따라 바뀌는 문구는 통화별로 생성합니다.
+
 직렬 장치 접근 권한이 필요합니다. 동일 모뎀을 쓰는 기존 끝말잇기 프로그램은 종료하고 실행합니다. `EP06_RESET_BEFORE_CALL=0`이 기본값입니다. 매 통화 재부팅이 필요한 환경에서만 `1`로 바꾸세요. Docker에서는 재부팅 후 장치 번호가 바뀔 수 있으므로 호스트에서 먼저 재부팅하는 편이 적합합니다.
 
 ## HTTP API
