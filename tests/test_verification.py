@@ -426,7 +426,7 @@ class ProviderTests(unittest.TestCase):
         body=json.loads(seen[0].content)
         self.assertEqual(body['model_id'],'eleven_multilingual_v2')
         self.assertEqual(body['voice_settings']['speed'],0.98)
-        self.assertEqual(body['text'],'안녕하세요. <break time="0.2s" /> 무엇을 도와드릴까요? <break time="0.2s" />')
+        self.assertEqual(body['text'],'안녕하세요. <break time="0.2s" /> 무엇을 도와드릴까요?')
         self.assertEqual(seen[0].url.path,'/v1/text-to-speech/voice-test')
         p.settings.elevenlabs_voice_id='another-voice'
         c=p.synthesize('안녕하세요. 무엇을 도와드릴까요?',self.folder)
@@ -436,11 +436,12 @@ class ProviderTests(unittest.TestCase):
     def test_tts_pause_rule_skips_decimals_and_existing_breaks(self):
         tag='<break time="0.2s" />'
         self.assertEqual(with_tts_pauses('0.98입니다.다음은? 네! 끝.'),
-                         f'0.98입니다. {tag} 다음은? {tag} 네! {tag} 끝. {tag}')
+                         f'0.98입니다. {tag} 다음은? {tag} 네! {tag} 끝.')
         self.assertEqual(with_tts_pauses(f'첫 문장. {tag} 다음 문장.'),
-                         f'첫 문장. {tag} 다음 문장. {tag}')
+                         f'첫 문장. {tag} 다음 문장.')
         self.assertEqual(with_tts_pauses('정말?! 네... 다음입니다.'),
-                         f'정말?! {tag} 네... {tag} 다음입니다. {tag}')
+                         f'정말?! {tag} 네... {tag} 다음입니다.')
+        self.assertEqual(with_tts_pauses('마지막 문장.  '), '마지막 문장.  ')
 
     def test_llm_schema_and_no_unvalidated_output(self):
         p=self.provider(lambda req:httpx.Response(200,json={'choices':[{'message':{'content':'{"kind":"YES"}'}}]}))
