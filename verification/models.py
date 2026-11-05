@@ -88,3 +88,15 @@ class Interpretation(Model):
     value: Value | None = None
     evidence: str = ''
     knowledgeReply: Annotated[str, Field(max_length=300)] = ''
+
+class CustomReply(Model):
+    action: Literal['ANSWER', 'RETRY']
+    reply: Annotated[StrictStr, Field(max_length=300)] = ''
+
+    @model_validator(mode='after')
+    def valid_reply(self):
+        if self.action == 'ANSWER' and (not self.reply.strip() or '\n' in self.reply):
+            raise ValueError('CUSTOM 답변은 한 줄의 문장이 필요합니다.')
+        if self.action == 'RETRY' and self.reply:
+            raise ValueError('RETRY에는 생성 답변을 포함할 수 없습니다.')
+        return self
