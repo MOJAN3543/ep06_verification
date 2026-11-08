@@ -62,8 +62,7 @@ class FakeProviders:
         self.custom_inputs.append(text); self.custom_states.append(dialogue.state())
         self.events.append(('custom',text))
         entry=next((entry for entry in self.scenario if entry['text']==text),{})
-        if entry.get('custom_action')=='RETRY': return CustomReply(action='RETRY')
-        return CustomReply(action='ANSWER',reply=entry.get('custom_reply','매장 정보 확인을 위해 연락드렸습니다.'))
+        return CustomReply(reply=entry.get('custom_reply','매장 정보 확인을 위해 연락드렸습니다.'))
 
 class CachingFakeProviders(FakeProviders):
     def synthesize(self,text,folder):
@@ -402,6 +401,7 @@ class RuntimeTests(unittest.TestCase):
     def test_custom_question_generates_reply_then_repeats_active_question(self):
         result=self.run_call([{'play':1,'text':'네 관계자입니다'},
                               {'play':2,'text':'왜 전화하셨나요?','answer':'CUSTOM',
+                               'control_confidence':.2,
                                'custom_reply':'등록된 매장 정보가 정확한지 확인하려고 연락드렸습니다.'},
                               {'play':4,'text':'네 맞습니다'}])
         self.assertEqual(result['status'],'COMPLETED')
@@ -412,6 +412,9 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(self.providers.custom_states[0]['target']['storeName'],'땡땡식당')
         log_file=next((self.folder/'calls'/self.cid).glob('call-*.jsonl'))
         entries=[json.loads(line) for line in log_file.read_text().splitlines()]
+        custom_log=next(e for e in entries if e['stage']=='llm.custom' and e['status']=='ok')
+        self.assertEqual(custom_log['output'],
+                         {'reply':'등록된 매장 정보가 정확한지 확인하려고 연락드렸습니다.'})
         generated=[e['text'] for e in entries if e['stage']=='assistant.response'
                    and '등록된 매장 정보가 정확한지' in e['text']]
         self.assertEqual(len(generated),1)
@@ -435,13 +438,21 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(len(retry),1)
                 self.assertIn('새봄식당',retry[0])
 
-    def test_custom_llm_can_request_retry_without_changing_question(self):
+    def test_custom_llm_responds_when_information_is_unavailable(self):
         result=self.run_call([{'play':1,'text':'네 관계자입니다'},
-                              {'play':2,'text':'무슨 얘기죠?','answer':'CUSTOM','custom_action':'RETRY'},
+                              {'play':2,'text':'모르는 내용인가요?','answer':'CUSTOM',
+                               'custom_reply':'현재 확인 가능한 정보로는 답변드리기 어렵습니다.'},
                               {'play':4,'text':'네 맞습니다'}])
         self.assertEqual(result['status'],'COMPLETED')
-        self.assertEqual(self.providers.custom_inputs,['무슨 얘기죠?'])
+        self.assertEqual(self.providers.custom_inputs,['모르는 내용인가요?'])
         self.assertEqual(result['answers'][0]['value'],'새봄식당')
+        log_file=next((self.folder/'calls'/self.cid).glob('call-*.jsonl'))
+        entries=[json.loads(line) for line in log_file.read_text().splitlines()]
+        spoken=[e['text'] for e in entries if e['stage']=='assistant.response'
+                and '현재 확인 가능한 정보로는' in e['text']]
+        self.assertEqual(len(spoken),1)
+        self.assertIn('새봄식당',spoken[0])
+        self.assertNotIn('잘 확인하지 못했습니다',spoken[0])
 
     def test_wait_can_end_with_stop(self):
         result=self.run_call([{'play':1,'text':'잠시만요'},{'play':2,'text':'끊어주세요'}])
