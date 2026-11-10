@@ -41,6 +41,7 @@ class Settings(BaseModel):
     http_timeout: float = Field(default=20, ge=1, le=60)
     jev_timeout: float = Field(default=4, ge=0.5, le=60)
     jev_threshold: float = Field(default=0.7, ge=0.5, le=1)
+    jev_answer_threshold: float = Field(default=0.4, ge=0, le=1)
     jev_stop_threshold: float = Field(default=0.9, ge=0.5, le=1)
     jev_readback_yes_threshold: float = Field(default=0.9, ge=0.5, le=1)
 
