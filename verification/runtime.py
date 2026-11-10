@@ -1,6 +1,7 @@
 """One call, continuously recording while STT/Jev/LLM/TTS run."""
 import json
 import logging
+import re
 import sqlite3
 import threading
 import time
@@ -12,6 +13,16 @@ from .hardware.telemetry import EventLog
 from .models import Interpretation
 
 logger = logging.getLogger(__name__)
+
+_SHORT_IDENTITY_YES = frozenset({
+    '네맞습니다', '예맞습니다', '맞습니다',
+    '네맞아요', '예맞아요', '맞아요',
+})
+
+
+def _is_short_identity_yes(text):
+    return re.sub(r'[\s,.]+', '', text) in _SHORT_IDENTITY_YES
+
 
 class CallFailure(Exception):
     pass
@@ -292,10 +303,21 @@ class Session:
                                  else self.s.jev_threshold)
             control_confident = result['control_confidence'] >= control_threshold
             answer_confident = result['answer_confidence'] >= self.s.jev_threshold
+            unsafe_custom = result['scores'].get('unsafe_custom',0) >= self.s.jev_threshold
+            identity_yes_override = (
+                self.dialogue.stage == 'IDENTITY' and verdict == 'PROCESS' and not speech
+                and result['control'] == 'CONTINUE' and control_confident
+                and result['answer'] == 'YES' and not unsafe_custom
+                and result['scores'].get('irrelevant',0) < self.s.jev_threshold
+                and _is_short_identity_yes(text)
+            )
+            if identity_yes_override and not answer_confident:
+                answer_confident = True
+                self.log.emit('turn.identity_yes_override',turn=self.turn,text=text,
+                              answer_confidence=result['answer_confidence'])
             if (self.dialogue.stage == 'READBACK' and result['answer'] == 'YES' and
                     result['answer_confidence'] < self.s.jev_readback_yes_threshold):
                 answer_confident = False
-            unsafe_custom = result['scores'].get('unsafe_custom',0) >= self.s.jev_threshold
             custom_result = None
             custom_retry = False
             repeat_requested = False
