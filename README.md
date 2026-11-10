@@ -1,6 +1,19 @@
-# EP06-E 전화 정보 확인 API
+# 가게 정보 전화 확인 API (EP06-E)
 
-기존 `ep06_wordchain`의 EP06-E AT 제어, USB NMEA PCM 송수신, 발화 감지, 오디오 변환 코드를 바탕으로 만든 독립 실행 서버입니다. 원본 폴더를 변경하지 않습니다. Python 3.11 이상과 EP06-E가 연결된 Linux에서 실행합니다.
+이 프로젝트는 **가게 정보 관리 시스템에서 전화 확인을 담당하는 독립 API 서버**입니다. 관리 시스템이 가게의 등록 정보와 확인할 항목을 보내면, 서버가 EP06-E 모뎀으로 가게에 전화를 걸어 관계자에게 질문하고 확인된 값을 돌려줍니다. 통화는 비동기로 처리하며, 관리 시스템은 발급된 `verificationId`로 결과를 조회합니다.
+
+이 서버는 확인 결과를 SQLite에 보관하지만 **관리 시스템의 가게 정보를 직접 수정하지 않습니다.** 결과의 `answers`를 기존 정보에 반영할지, 어떤 기준으로 반영할지는 호출하는 시스템이 결정해야 합니다. 실제 발신이 일어나는 API이므로 운영 전화번호로 요청하기 전에 대상과 질문을 확인하세요.
+
+```text
+관리 시스템 ── POST (대상 가게·질문) ──▶ API 접수 큐 ──▶ EP06-E 발신
+관리 시스템 ◀─ 202 + verificationId ── API
+관리 시스템 ── GET (verificationId) ──▶ API 결과 저장소
+관리 시스템 ◀─ 상태·확인된 답변 ──────── API
+```
+
+질문은 `VALUE_CONFIRMATION`(예상하는 값이 맞는지 확인)과 `CHANGE_DETECTION`(현재 등록된 값이 그대로인지 확인) 두 종류입니다. 통화 중 먼저 가게 관계자인지 확인하고, 질문별로 답변을 수집합니다. 확인되지 않은 항목은 추측해 채우지 않으며, 실패한 통화에서도 이미 확인한 답변은 조회할 수 있습니다.
+
+기존 `ep06_wordchain`의 모뎀 AT 제어, USB NMEA PCM 송수신, 발화 감지, 오디오 변환 코드를 바탕으로 구현했습니다. Python 3.11 이상과 EP06-E가 연결된 Linux 환경을 대상으로 합니다.
 
 ## 실행
 
@@ -50,9 +63,23 @@ Docker로 실행 중이라면 `docker compose exec verification /app/cache-tts.s
 
 모든 통화 API에 `Authorization: Bearer <VERIFICATION_API_KEY>`가 필요합니다. `/healthz`는 인증 없이 worker 생존 여부만 반환합니다.
 
+호출 시스템의 기본 흐름은 다음과 같습니다.
+
+1. 가게의 전화번호·상호·주소와 확인 질문을 `POST /v1/verification-call`로 제출합니다.
+2. 응답의 `verificationId`를 저장하고 `GET /v1/verification-call/{verificationId}`로 상태를 조회합니다. 결과를 별도로 푸시하는 웹훅은 없습니다.
+   대화와 Jev 판정은 `GET /v1/verification-call/{verificationId}/logs`를 재조회해 확인할 수 있습니다.
+3. 상태가 `COMPLETED` 또는 `FAILED`가 되면 `answers`를 읽습니다. `FAILED`에서도 부분 답변이 있을 수 있으므로 업무 정책에 따라 검토합니다.
+
 ### POST /v1/verification-call
 
-`examples/request.json`에 질문 2종을 포함한 요청 예제가 있습니다. JSON에는 주석과 마지막 쉼표를 넣지 않습니다.
+[`examples/request.json`](examples/request.json)에 질문 2종을 포함한 요청 예제가 있습니다. `target`에는 발신할 `phoneNumber`와 통화에서 사용할 `storeName`, `storeLocation`을 넣습니다. 각 질문에는 고유한 `id`를 지정합니다.
+
+| 질문 유형 | 요청 필드 | 통화에서 확인하는 내용 |
+| --- | --- | --- |
+| `VALUE_CONFIRMATION` | `field`, `naturalField`, `currentValue`, `expectedValue` | 예상 값이 맞는지 묻고, 아니라면 현재 값을 확인합니다. |
+| `CHANGE_DETECTION` | `fields` 배열의 각 `field`, `naturalField`, `currentValue` | 등록된 값이 그대로인지 각 필드를 순서대로 확인합니다. |
+
+`field`는 호출 시스템이 결과를 연결할 때 사용할 키이고, `naturalField`는 통화에서 읽을 항목명입니다. `currentValue`는 관리 시스템에 현재 등록된 값이며 `expectedValue`는 별도로 확인하려는 예상 값입니다. 두 질문 유형 모두 결과에는 질문 `id`가 `questionId`로 들어갑니다. JSON에는 주석과 마지막 쉼표를 넣지 않습니다.
 
 ```bash
 curl --fail-with-body "http://localhost:${BACKEND_PORT:-8000}/v1/verification-call" \
@@ -95,7 +122,7 @@ curl --fail-with-body \
 }
 ```
 
-위는 응답 형식 예시입니다. `questionId`는 동일 필드를 여러 질문에서 물었을 때 결과를 구분하기 위한 추가 속성입니다. 질문 순서와 `fields` 순서대로 답변을 보존합니다. 이전 질문 결과를 다른 질문에 자동 복사하지 않습니다. 모르는 값은 `null`이나 추정값으로 채우지 않고 `answers`에서 제외합니다. 진행 중에도 확인된 답변을 조회할 수 있습니다. 시각은 UTC ISO 8601입니다.
+위는 응답 형식 예시입니다. `questionId`는 동일 필드를 여러 질문에서 물었을 때 결과를 구분합니다. 질문 순서와 `fields` 순서대로 답변을 보존합니다. 이전 질문 결과를 다른 질문에 자동 복사하지 않습니다. 모르는 값은 `null`이나 추정값으로 채우지 않고 `answers`에서 제외합니다. 진행 중에도 확인된 답변을 조회할 수 있습니다. 시각은 UTC ISO 8601입니다.
 
 | 상태 | 의미 |
 | --- | --- |
@@ -103,6 +130,35 @@ curl --fail-with-body \
 | IN_PROGRESS | 발신 명령 전송 직전부터 연결 대기·상담·종료 인사·장치 정리까지 |
 | COMPLETED | 모든 필드를 확인하고 통화를 마침 |
 | FAILED | 연결 실패, 확인 미완료, 응답 거부, 기술적 실패 등 |
+
+### GET /v1/verification-call/{verificationId}/logs
+
+통화 중에도 상담사 발화, 상대방의 STT 대화, Jev의 답변·통화 제어 판정을 시간순으로 조회합니다. 통화별 로그가 기록되는 즉시 다음 GET에 반영됩니다. 처음에는 `after` 없이 조회하고, 이후에는 응답의 `nextCursor`를 `after`에 넣어 새 항목만 받으세요. `PENDING`처럼 발신 전이면 `logs`는 빈 배열일 수 있습니다. 인증·UUID 오류 처리는 기존 GET과 같습니다.
+
+```bash
+curl --fail-with-body \
+  -H "Authorization: Bearer $VERIFICATION_API_KEY" \
+  "http://localhost:${BACKEND_PORT:-8000}/v1/verification-call/11111111-2222-4333-8444-555555555555/logs?after=0"
+```
+
+```json
+{
+  "verificationId":"11111111-2222-4333-8444-555555555555",
+  "status":"IN_PROGRESS",
+  "startedAt":"2026-11-01T00:00:04+00:00",
+  "connectedAt":"2026-11-01T00:00:10+00:00",
+  "endedAt":null,
+  "failureReason":null,
+  "logs":[
+    {"sequence":1,"timestamp":"2026-11-01T00:00:11+00:00","turn":0,"type":"ASSISTANT","text":"관계자분 맞으실까요?"},
+    {"sequence":2,"timestamp":"2026-11-01T00:00:15+00:00","turn":1,"type":"USER","text":"네 맞습니다"},
+    {"sequence":3,"timestamp":"2026-11-01T00:00:16+00:00","turn":1,"type":"JEV","verdict":"PROCESS","answer":"YES","answerConfidence":0.99,"control":"CONTINUE","controlConfidence":1.0}
+  ],
+  "nextCursor":3
+}
+```
+
+`answer`는 `YES`·`NO`·`VALUE`·`CUSTOM`·`UNCLEAR`, `control`은 `STOP`·`WAIT`·`CONTINUE`·`REPEAT`입니다. 신뢰도가 적용 문턱값보다 낮으면 Jev의 선택이 실제 상태 머신에 채택되지 않을 수 있습니다. 원본 Jev 입력과 STT/TTS 내부 진단 정보는 이 API에 포함하지 않습니다.
 
 주요 `failureReason`: `CONNECTION_FAILED`, `NO_ANSWER_OR_REJECTED`, `WRONG_TARGET`, `IDENTITY_UNCONFIRMED`, `USER_REQUESTED_STOP`, `REMOTE_HANGUP`, `INPUT_TIMEOUT`, `WAIT_TIMEOUT`, `CALL_TIME_LIMIT`, `TURN_LIMIT`, `PROCESSING_ERROR`, `SERVER_RESTARTED`, `SERVER_SHUTDOWN`.
 
